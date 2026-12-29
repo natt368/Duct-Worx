@@ -1,0 +1,152 @@
+/* Changes to the plan: snapping, drawing, and stretching connected duct when something moves. */
+import { ductEnds, key, onDuct, type XY } from './calc';
+import { newId, type Duct, type ItemType, type Project } from './types';
+
+export type Kind = 'room' | 'duct' | 'item' | 'opening';
+export interface Ref { kind: Kind; id: string }
+
+/** Keep every coordinate on a 1/16 inch grid so joints match exactly. */
+export const quant = (v: number): number => Math.round(v * 192) / 192;
+export const snapValue = (v: number, snapIn: number): number => quant(snapIn > 0 ? Math.round((v * 12) / snapIn) * (snapIn / 12) : v);
+export const inBuilding = (p: Project, v: XY): XY => ({
+  x: Math.min(p.settings.length, Math.max(0, snapValue(v.x, p.settings.snap))),
+  y: Math.min(p.settings.width, Math.max(0, snapValue(v.y, p.settings.snap))),
+});
+
+/** Snap to a unit or outlet, then to a duct, then to the grid. `reach` is the finger/mouse radius in feet. */
+export function snapPoint(p: Project, v: XY, reach: number, items = true, skip: string[] = []): XY {
+  if (items) {
+    let best: XY | undefined, bd = 1e9;
+    for (const i of p.items)
+      if (i.type !== 'fan') {
+        const d = Math.max(Math.abs(i.x - v.x), Math.abs(i.y - v.y));
+        if (d < Math.max(i.type === 'unit' ? 2.5 : 1, reach) && d < bd) { best = i; bd = d; }
+      }
+    if (best) return { x: best.x, y: best.y };
+  }
+  const q = inBuilding(p, v);
+  let b = q, bd = Math.max(1, reach);
+  for (const d of p.ducts) {
+    if (skip.includes(d.id)) continue;
+    const c = {
+      x: Math.min(Math.max(q.x, Math.min(d.x1, d.x2)), Math.max(d.x1, d.x2)),
+      y: Math.min(Math.max(q.y, Math.min(d.y1, d.y2)), Math.max(d.y1, d.y2)),
+    };
+    const z = Math.hypot(c.x - v.x, c.y - v.y);
+    if (z < bd) { bd = z; b = c; }
+  }
+  return b;
+}
+
+type Seg = Pick<Duct, 'x1' | 'y1' | 'x2' | 'y2'>;
+const seg = (a: XY, b: XY): Seg => ({ x1: a.x, y1: a.y, x2: b.x, y2: b.y });
+
+/** Straight run from a to b, with one elbow if it has to turn. */
+export function route(p: Project, a: XY, b: XY, axis?: 'x' | 'y'): Seg[] {
+  const v = p.ducts.find((d) => onDuct(a, d));
+  const ax = axis ?? (v ? (v.x1 === v.x2 ? 'x' : 'y') : Math.abs(a.x - b.x) >= Math.abs(a.y - b.y) ? 'x' : 'y');
+  if (a.x === b.x || a.y === b.y) return key(a) === key(b) ? [] : [seg(a, b)];
+  const c = ax === 'x' ? { x: b.x, y: a.y } : { x: a.x, y: b.y };
+  return [seg(a, c), seg(c, b)];
+}
+
+/** A run of an exact typed length from `a`, straight toward the pointer. */
+export function exactEnd(a: XY, toward: XY, len: number): XY {
+  const dx = toward.x - a.x, dy = toward.y - a.y;
+  return Math.abs(dx) >= Math.abs(dy) ? { x: quant(a.x + (dx < 0 ? -len : len)), y: a.y } : { x: a.x, y: quant(a.y + (dy < 0 ? -len : len)) };
+}
+
+export const addDucts = (p: Project, segs: Seg[]): Project => ({ ...p, ducts: [...p.ducts, ...segs.map((s) => ({ id: newId(), ...s }))] });
+
+export const DEFAULT_CFM: Record<ItemType, number> = { unit: 4000, out: 500, fan: 1500 };
+
+const dropEmpty = (p: Project, keep?: string): Project => ({ ...p, ducts: p.ducts.filter((d) => d.id === keep || d.x1 !== d.x2 || d.y1 !== d.y2) });
+
+/** Move the selected thing by dx,dy feet from where it was, stretching anything joined to it. */
+export function move(from: Project, ref: Ref, dx: number, dy: number, reach: number): Project {
+  const p = structuredClone(from), s = p.settings;
+  dx = snapValue(dx, s.snap);
+  dy = snapValue(dy, s.snap);
+  const clamp = (v: number, max: number) => quant(Math.min(Math.max(0, max), Math.max(0, v)));
+  if (ref.kind === 'room') {
+    const o = p.rooms.find((r) => r.id === ref.id);
+    if (o) { o.x = clamp(o.x + dx, s.length - o.w); o.y = clamp(o.y + dy, s.width - o.h); }
+    return p;
+  }
+  if (ref.kind === 'opening') {
+    const o = p.openings.find((r) => r.id === ref.id);
+    if (o) Object.assign(o, onWall(p, { x: o.x + dx, y: o.y + dy }));
+    return p;
+  }
+  if (ref.kind === 'item') {
+    const o = p.items.find((i) => i.id === ref.id);
+    if (!o) return p;
+    const old = { x: o.x, y: o.y };
+    const joined = o.type === 'fan' ? [] : p.ducts.filter((d) => ductEnds(d).some((z) => key(z) === key(old)));
+    const raw = { x: o.x + dx, y: o.y + dy };
+    const q = o.type === 'out' && !joined.length ? snapPoint(p, raw, reach, false) : inBuilding(p, raw);
+    const extra: Duct[] = [];
+    for (const d of joined) {
+      const z = ductEnds(d), far = key(z[0]) === key(old) ? z[1] : z[0];
+      const r = route(p, far, q, d.x1 === d.x2 ? 'y' : 'x');
+      if (r.length) Object.assign(d, r[0]);
+      else Object.assign(d, seg(q, q));
+      if (r[1]) extra.push({ ...d, ...r[1], id: newId() });
+    }
+    p.ducts.push(...extra);
+    o.x = q.x;
+    o.y = q.y;
+    return dropEmpty(p);
+  }
+  const o = p.ducts.find((d) => d.id === ref.id);
+  if (!o) return p;
+  /* slide a whole straight run sideways and stretch the ducts that meet it */
+  const v = o.x1 === o.x2, c = v ? 'x' : 'y';
+  const run = new Set([o.id]);
+  const touch = (a: Duct, b: Duct) => ductEnds(a).some((z) => onDuct(z, b)) || ductEnds(b).some((z) => onDuct(z, a));
+  let n = 0;
+  while (n !== run.size) {
+    n = run.size;
+    for (const d of p.ducts)
+      if ((d.x1 === d.x2) === v && d[`${c}1`] === o[`${c}1`] && p.ducts.some((j) => run.has(j.id) && touch(j, d))) run.add(d.id);
+  }
+  const lim = v ? s.length : s.width;
+  const g = clamp(o[`${c}1`] + (v ? dx : dy), lim) - o[`${c}1`];
+  const G = p.ducts.filter((d) => run.has(d.id)).map((d) => ({ ...d }));
+  for (const i of p.items) if (i.type !== 'fan' && G.some((d) => onDuct(i, d))) i[c] = quant(i[c] + g);
+  for (const d of p.ducts) {
+    if (run.has(d.id)) { d[`${c}1`] = quant(d[`${c}1`] + g); d[`${c}2`] = quant(d[`${c}2`] + g); }
+    else if ((d.x1 === d.x2) !== v) ductEnds(d).forEach((z, k) => { if (G.some((q) => onDuct(z, q))) d[`${c}${k ? 2 : 1}`] = quant(d[`${c}${k ? 2 : 1}`] + g); });
+  }
+  return dropEmpty(p, ref.id);
+}
+
+/** Drag one end of a duct along its own line. */
+export function dragEnd(from: Project, ductId: string, end: 0 | 1, to: XY, reach: number): Project {
+  const p = structuredClone(from), d = p.ducts.find((x) => x.id === ductId);
+  if (!d) return p;
+  const q = snapPoint(p, to, reach, true, [ductId]), v = d.x1 === d.x2, c = v ? 'y' : 'x';
+  const n = `${c}${end ? 2 : 1}` as const, m = `${c}${end ? 1 : 2}` as const;
+  if (q[c] !== d[m]) d[n] = q[c];
+  return p;
+}
+
+/** Nearest point on an outside wall, for doors and other wall openings. */
+export function onWall(p: Project, v: XY): { x: number; y: number; vertical: boolean } {
+  const { length: L, width: W } = p.settings, q = inBuilding(p, v);
+  const d = [q.x, L - q.x, q.y, W - q.y], i = d.indexOf(Math.min(...d));
+  return i < 2 ? { x: i ? L : 0, y: q.y, vertical: true } : { x: q.x, y: i === 3 ? W : 0, vertical: false };
+}
+
+export function remove(p: Project, ref: Ref): Project {
+  const k = ({ room: 'rooms', duct: 'ducts', item: 'items', opening: 'openings' } as const)[ref.kind];
+  return { ...p, [k]: (p[k] as { id: string }[]).filter((x) => x.id !== ref.id) };
+}
+
+export function splitAir(p: Project): Project {
+  const u = p.items.filter((i) => i.type === 'unit').reduce((a, i) => a + i.cfm, 0), l = p.items.filter((i) => i.type === 'out');
+  if (!u || !l.length) return p;
+  const b = Math.floor(u / l.length);
+  let n = 0;
+  return { ...p, items: p.items.map((i) => (i.type === 'out' ? { ...i, cfm: b + (n++ < u - b * l.length ? 1 : 0) } : i)) };
+}
