@@ -468,3 +468,36 @@ test('snap: fine by default, shown before clicking, and changeable on the drawin
   const out = JSON.parse(file.data.toString()).items[0];
   expect([out.x, out.y]).toEqual([20, 10]);
 });
+
+test('guards: no hidden double outlet, no unsaveable size, typed length read back, ask before removing', async ({ page }) => {
+  await newProject(page, 'Guards');
+  await tool(page, 'Makeup unit');
+  await click(page, 10, 20);
+  await tool(page, 'Outlet');
+  await click(page, 40, 20);
+  await click(page, 40, 20);
+  await tool(page, 'Duct');
+  await click(page, 10, 20);
+  await page.keyboard.type('12.6');
+  await expect(page.getByText(`= 12' 7 3/16"`)).toBeVisible();
+  await page.keyboard.press('Escape');
+  await tool(page, 'Room');
+  await click(page, 50, 5);
+  await click(page, 60, 15);
+  const wide = page.locator('aside').getByLabel('Length, ft');
+  await wide.fill('20000');
+  await wide.press('Enter');
+  await expect(page.getByRole('alert')).toContainText('nothing was changed');
+  await page.reload();
+  const file = await download(page, async () => { await page.getByRole('button', { name: /^Export/ }).click(); await page.getByRole('button', { name: /Project file/ }).click(); });
+  const saved = JSON.parse(file.data.toString());
+  expect(saved.items.filter((i: { type: string }) => i.type === 'out')).toHaveLength(1);
+  expect(saved.rooms[0].w).toBeLessThan(100);
+  await page.getByRole('button', { name: /^Export/ }).click();
+  await download(page, () => page.getByRole('button', { name: /Job drawings/ }).click());
+  await expect(page.getByText(/to check \(bottom right\)/)).toBeVisible();
+  await page.getByRole('link', { name: /Projects/ }).click();
+  page.once('dialog', (d) => void d.dismiss());
+  await page.getByRole('button', { name: 'Remove from list' }).click();
+  await expect(page.getByRole('link', { name: 'Guards' })).toBeVisible();
+});

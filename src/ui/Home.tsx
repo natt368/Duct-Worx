@@ -110,7 +110,10 @@ export function Home() {
                   <a className="button" href={`#/p/${r.id}`}>Open</a>
                   <button onClick={() => setRenaming({ id: r.id, name: r.name })}>Rename</button>
                   <button onClick={() => attempt(async () => { await duplicate(r.id); await refresh(); })}>Duplicate</button>
-                  <button onClick={() => attempt(async () => { await removeFromList(r.id); await refresh(); })} title="Folder files are not deleted">Remove from list</button>
+                  <button title="Folder files are not deleted" onClick={() => {
+                    const kept = r.fileName ? `Its file "${r.fileName}" stays in the folder.` : 'This browser may hold the only copy. Unless you have downloaded its file, you will not be able to open it again from this page.';
+                    if (confirm(`Take "${r.name}" off the list?\n\n${kept}`)) void attempt(async () => { await removeFromList(r.id); await refresh(); });
+                  }}>Remove from list</button>
                 </span>
               </div>
             </li>

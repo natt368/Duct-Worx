@@ -8,4 +8,6 @@ import { startOffline } from './install';
 import './styles.css';
 
 startOffline();
+/* asks the browser not to clear saved work when the disk runs low */
+void navigator.storage?.persist?.().catch(() => {});
 createRoot(document.getElementById('root')!).render(<App />);

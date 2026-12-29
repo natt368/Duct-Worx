@@ -6,7 +6,7 @@ import type { Fitting, Pt2 } from '../core/fittings';
 import { safeName, slug } from '../core/format';
 import { nest } from '../core/nest';
 import { pdf } from '../core/pdf';
-import { jobFittings, materials, type JobFitting } from '../core/report';
+import { jobFittings, materials, summarize, type JobFitting } from '../core/report';
 import { writeProject } from '../core/schema';
 import type { Project } from '../core/types';
 import { zip } from '../core/zip';
@@ -75,4 +75,18 @@ export function sheetsDxf(p: Project): string {
   });
   download(name, dxfShapes(shapes), 'image/vnd.dxf');
   return name;
+}
+
+/** What to tell the owner before these files go to the shop. Empty when there is nothing to say. */
+export function exportWarnings(p: Project, kind: 'pdf' | 'patterns' | 'sheets' | 'list'): string {
+  const c = calc(p), all = jobFittings(p, c), said: string[] = [];
+  const out = all.filter((q) => q.err).map((q) => q.label);
+  if (out.length) said.push(`Left out, cannot be drawn: ${out.join('; ')}.`);
+  if (kind === 'sheets' || kind === 'pdf') {
+    const big = nest(all, p.settings.sheet).tooBig;
+    if (big.length) said.push(`Not on any sheet, too big: ${big.join('; ')}.`);
+  }
+  const n = summarize(p, c).problems.length;
+  if (n) said.push(`This job still has ${n} thing${n > 1 ? 's' : ''} to check (bottom right).`);
+  return said.join(' ');
 }

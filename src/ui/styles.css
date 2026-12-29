@@ -127,6 +127,7 @@ svg text { font-family: Barlow, sans-serif; font-weight: 600; fill: var(--ink); 
 .exact { display: flex; gap: 6px; align-items: end; padding: 8px; background: var(--sheet); border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 4px 14px #0003; }
 .exact label { font-size: 13px; }
 .exact input { display: block; width: 116px; }
+.exact .reads { align-self: center; font-size: 13px; font-weight: 600; }
 .snap { display: flex; gap: 6px; align-items: center; font-size: 13px; padding: 0 0 0 8px; background: var(--sheet); border-radius: 4px; }
 .sorry { max-width: 520px; margin: 10vh auto; padding: 20px; background: var(--sheet); border: 1px solid var(--line); border-radius: 4px; }
 .mid > aside { grid-column: 3; width: 300px; overflow-y: auto; border-left: 1px solid var(--line); padding: 0 12px 12px; }

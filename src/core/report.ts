@@ -105,6 +105,17 @@ export function summarize(p: Project, c: Calc): Summary {
   if (tight.length) say(`${tight.length} section${many(tight.length, ' is', 's are')} too short for the fittings on ${many(tight.length, 'it', 'them')}. Lengthen the run, or shorten the fitting in Fittings.`, ducts(tight));
   const badOpen = p.items.filter((i) => i.open && !parseSize(i.open));
   if (badOpen.length) say('An opening size could not be read. Type it like 14 or 20x12.', items(badOpen));
+  const stacked = p.items.filter((i, n) => p.items.some((j, m) => m < n && j.type === i.type && Math.hypot(i.x - j.x, i.y - j.y) < 0.5));
+  if (stacked.length) say('Two of the same item sit on one spot, so its air is counted twice. Delete the extra one.', items(stacked));
+  const outside = (q: { x: number; y: number }) => q.x < -0.01 || q.y < -0.01 || q.x > s.length + 0.01 || q.y > s.width + 0.01;
+  const gone: Target[] = [
+    ...items(p.items.filter(outside)),
+    ...ducts(p.ducts.filter((d) => outside({ x: d.x1, y: d.y1 }) || outside({ x: d.x2, y: d.y2 })).map((d) => ({ duct: d.id }))),
+    ...p.rooms.filter((q) => outside(q) || outside({ x: q.x + q.w, y: q.y + q.h })).map((q): Target => ({ kind: 'room', id: q.id })),
+  ];
+  if (gone.length) say('Part of the job is outside the building walls. Check the building size in Settings, or move it in.', gone);
+  const wrong = jobFittings(p, c).filter((q) => q.err);
+  if (wrong.length) say(`${wrong.length} fitting${many(wrong.length, '', 's')} cannot be drawn, so no pattern or cut file is made for ${many(wrong.length, 'it', 'them')}: ${wrong.map((q) => q.label).join('; ')}.`);
   if (c.loop) say('Two ducts form a loop, so airflow there is only a guess. Remove one link.');
   const over = c.E.filter((e) => {
     const half = (e.s.h ?? e.s.w) / 24, mid = { x: (e.a.x + e.b.x) / 2, y: (e.a.y + e.b.y) / 2 };
