@@ -1,0 +1,107 @@
+/* The project file: checking, upgrading old versions, and reading prototype files. */
+import { z } from 'zod';
+import { TY } from './fittings';
+import { newId, type Project, type Settings } from './types';
+
+export const DEFAULTS: Settings = {
+  length: 94, width: 50, wallHeight: 16, shape: 'rect', maxDuctHeight: 14, friction: 0.05, maxVelocity: 1200,
+  ductElevation: 13, gauge: 24, seam: 0.5, end: 1, outsideTemp: -35, supplyTemp: 18, snap: 6,
+};
+export const LIMITS: Record<string, [number, number]> = {
+  length: [10, 600], width: [10, 600], wallHeight: [7, 60], maxDuctHeight: [6, 60], friction: [0.02, 0.5],
+  maxVelocity: [300, 4000], ductElevation: [0, 60], seam: [0, 3], end: [0, 6], outsideTemp: [-60, 40], supplyTemp: [-20, 60], snap: [0, 120],
+};
+export const GAUGES = [26, 24, 22, 20, 18];
+
+const num = z.number().finite();
+const text = z.string().max(500);
+const limited = (k: keyof Settings) => num.min(LIMITS[k][0]).max(LIMITS[k][1]).default(DEFAULTS[k] as number);
+const id = z.string().min(1).max(100);
+const coord = num.min(-10000).max(10000);
+const shape = z.enum(['round', 'rect']);
+const params = z.record(z.string(), num);
+
+const projectSchema = z.object({
+  app: z.literal('DUCT WORX'),
+  version: z.literal(1),
+  id,
+  name: text,
+  customer: text.default(''),
+  created: text,
+  modified: text,
+  settings: z.object({
+    length: limited('length'), width: limited('width'), wallHeight: limited('wallHeight'), shape: shape.default('rect'),
+    maxDuctHeight: limited('maxDuctHeight'), friction: limited('friction'), maxVelocity: limited('maxVelocity'),
+    ductElevation: limited('ductElevation'), gauge: z.number().refine((g) => GAUGES.includes(g)).default(24),
+    seam: limited('seam'), end: limited('end'), outsideTemp: limited('outsideTemp'), supplyTemp: limited('supplyTemp'), snap: limited('snap'),
+  }),
+  rooms: z.array(z.object({ id, name: text, x: coord, y: coord, w: num.positive().max(10000), h: num.positive().max(10000) })).max(2000),
+  openings: z.array(z.object({ id, name: text, x: coord, y: coord, width: num.positive().max(1000), vertical: z.boolean() })).max(2000).default([]),
+  ducts: z.array(z.object({ id, x1: coord, y1: coord, x2: coord, y2: coord, size: text.optional(), shape: shape.optional() })
+    .refine((d) => d.x1 === d.x2 || d.y1 === d.y2, 'A duct must run straight across or straight down.')).max(5000),
+  items: z.array(z.object({ id, type: z.enum(['unit', 'out', 'fan']), x: coord, y: coord, cfm: num.min(0).max(1e7), name: text, open: text.optional() })).max(5000),
+  fittingOverrides: z.record(z.string(), params).default({}),
+  extraFittings: z.array(z.object({ id, type: z.string().refine((t) => Object.hasOwn(TY, t)), name: text, qty: num.int().min(1).max(999), par: params })).max(2000).default([]),
+  background: z.null().default(null),
+});
+
+export function newProject(name: string, patch: Partial<Settings> = {}, customer = '', now = new Date().toISOString()): Project {
+  return {
+    app: 'DUCT WORX', version: 1, id: newId(), name, customer, created: now, modified: now,
+    settings: { ...DEFAULTS, ...patch },
+    rooms: [], openings: [], ducts: [], items: [], fittingOverrides: {}, extraFittings: [], background: null,
+  };
+}
+
+/* One entry per old version: turns version n into version n+1. Empty while there is only version 1. */
+const MIGRATIONS: Record<number, (old: Record<string, unknown>) => Record<string, unknown>> = {};
+const CURRENT = 1;
+
+type Loose = Record<string, any>;
+function fromPrototype(p: Loose, name: string): Project {
+  const s: Loose = p.set ?? {};
+  const n = (v: unknown, d: number, a = -10000, b = 1e6) => (v !== '' && v != null && isFinite(v as number) ? Math.min(b, Math.max(a, Number(v))) : d);
+  const lim = (k: string, v: unknown, d: number) => n(v, d, ...LIMITS[k]);
+  const out = newProject(String(p.job || name), {
+    length: lim('length', s.w, 80), width: lim('width', s.h, 50), shape: s.shape === 'rect' ? 'rect' : 'round',
+    maxDuctHeight: lim('maxDuctHeight', s.tall, 14), friction: lim('friction', s.fr, 0.08), maxVelocity: lim('maxVelocity', s.vel, 1200),
+    gauge: GAUGES.includes(Number(s.ga)) ? Number(s.ga) : 24, seam: lim('seam', s.seam, 0.5), end: lim('end', s.end, 1),
+    outsideTemp: lim('outsideTemp', s.tout, -35), supplyTemp: lim('supplyTemp', s.tin, 18),
+  });
+  const list = (v: unknown): Loose[] => (Array.isArray(v) ? v.filter((x) => x && typeof x === 'object') : []);
+  const nums = (q: unknown) => Object.fromEntries(Object.entries((q as Loose) || {}).filter((e): e is [string, number] => typeof e[1] === 'number' && isFinite(e[1])));
+  out.rooms = list(p.rooms).map((r) => ({ id: newId(), name: String(r.name || ''), x: n(r.x, 0), y: n(r.y, 0), w: n(r.w, 5, 0.5), h: n(r.h, 5, 0.5) }));
+  out.ducts = list(p.ducts).map((d) => ({
+    id: newId(), x1: n(d.x1, 0), y1: n(d.y1, 0), x2: n(d.x2, 0), y2: n(d.y2, 0),
+    ...(d.size ? { size: String(d.size) } : {}), ...(d.shape === 'round' || d.shape === 'rect' ? { shape: d.shape } : {}),
+  }));
+  out.items = list(p.items).filter((i) => ['unit', 'out', 'fan'].includes(i.t)).map((i) => ({
+    id: newId(), type: i.t, x: n(i.x, 0), y: n(i.y, 0), cfm: n(i.cfm, 0, 0), name: String(i.name || ''), ...(i.open ? { open: String(i.open) } : {}),
+  }));
+  out.extraFittings = list(p.shop).filter((q) => Object.hasOwn(TY, q.type)).map((q) => ({ id: newId(), type: q.type, name: String(q.name || ''), qty: Math.round(n(q.qty, 1, 1, 999)), par: nums(q.par) }));
+  out.fittingOverrides = Object.fromEntries(Object.entries((p.fo as Loose) || {}).map(([k, v]) => [k, nums(v)]));
+  return out;
+}
+
+export class ProjectFileError extends Error {}
+
+/** Reads any project text. Throws ProjectFileError with a plain message, and changes nothing. */
+export function readProject(source: string, fallbackName = 'Imported project'): Project {
+  let raw: Loose;
+  try { raw = JSON.parse(source); }
+  catch { throw new ProjectFileError('This file is damaged or is not a DUCT WORX project: it cannot be read.'); }
+  if (!raw || typeof raw !== 'object') throw new ProjectFileError('This is not a DUCT WORX project file.');
+  if (raw.app === undefined && raw.set && Array.isArray(raw.ducts) && Array.isArray(raw.items)) return projectSchema.parse(fromPrototype(raw, fallbackName));
+  if (raw.app !== 'DUCT WORX') throw new ProjectFileError('This is not a DUCT WORX project file.');
+  if (typeof raw.version !== 'number') throw new ProjectFileError('This project file has no version number.');
+  if (raw.version > CURRENT) throw new ProjectFileError('This project was saved by a newer DUCT WORX. Reload the site to update, then try again.');
+  for (let v = raw.version; v < CURRENT; v++) raw = MIGRATIONS[v](raw) as Loose;
+  const r = projectSchema.safeParse(raw);
+  if (!r.success) {
+    const i = r.error.issues[0];
+    throw new ProjectFileError(`This project file is damaged (${i.path.join('.') || 'file'}: ${i.message}). Nothing was changed.`);
+  }
+  return r.data;
+}
+
+export const writeProject = (p: Project): string => JSON.stringify(p, null, 2) + '\n';

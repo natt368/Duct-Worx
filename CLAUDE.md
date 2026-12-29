@@ -10,4 +10,12 @@ Read [`DUCT WORX.md`](DUCT%20WORX.md) before doing anything. It is the brief: de
 
 ## Status
 
-First session: brief and prototype saved. Waiting for answers to "Ask the owner first" before Phase 1.
+Phase 1 is built. Waiting for the owner to try the live site before Phase 2 (rooms and 3D).
+
+Phase 1 went ahead on the prototype's defaults (24 ga, 0.5" seam, 1" end, plain-type name, github.io address). Questions 2 to 5 at the end of the brief are still open.
+
+## Working on it
+
+- `npm test` (unit, includes comparison with the prototype), `npm run build`, `npm run e2e -- --trace off` (needs a build first).
+- `src/core/` plain TypeScript, no React or browser calls. `src/storage/` all saving. `src/ui/` screens.
+- Pushing to `main` runs `.github/workflows/site.yml`: tests, then publish to GitHub Pages.

@@ -1,0 +1,188 @@
+/* Airflow, ported from prototype.html: split ducts at every joint, walk out from the unit, add up the outlets. */
+import { std } from './fittings';
+import { LOSS, friction, parseSize, sizeFor, velocityPressure, type Size } from './sizing';
+import type { Duct, Params, Project } from './types';
+
+export interface XY { x: number; y: number }
+export interface Edge {
+  a: XY; b: XY; di: number; duct: string; len: number; q: number;
+  used?: 1; to?: Node; s: Size; v: number; from: XY; end: XY; t0: number; t1: number;
+  tr: { at: number; L: number; a: number; b: number; f: string }[];
+  te?: { L: number; a: number; b: number; f: string };
+  g: number; tight: boolean; net: number; poly: XY[]; mid: XY;
+}
+export interface Node extends XY {
+  es: Edge[]; own: number; kids: Edge[]; root?: 1; out?: 1; hit?: 1; inn?: Edge; par?: Node; sum: number; dp: number;
+}
+export interface PlanFitting { type: string; label: string; z: Params; par: Params; qty: number }
+export interface Calc {
+  E: Edge[];
+  N: Record<string, Node>;
+  /** fittings that are not drawn as patterns, counted by name */
+  counts: Record<string, number>;
+  F: Record<string, PlanFitting>;
+  shapes: { f?: string; p: XY[] }[];
+  loop: boolean;
+  worst: number;
+}
+
+export const onDuct = (p: XY, d: Pick<Duct, 'x1' | 'y1' | 'x2' | 'y2'>): boolean =>
+  d.x1 === d.x2
+    ? p.x === d.x1 && p.y >= Math.min(d.y1, d.y2) && p.y <= Math.max(d.y1, d.y2)
+    : p.y === d.y1 && p.x >= Math.min(d.x1, d.x2) && p.x <= Math.max(d.x1, d.x2);
+export const key = (p: XY): string => p.x + ',' + p.y;
+export const ductEnds = (d: Pick<Duct, 'x1' | 'y1' | 'x2' | 'y2'>): [XY, XY] => [{ x: d.x1, y: d.y1 }, { x: d.x2, y: d.y2 }];
+
+export function calc(p: Project): Calc {
+  const set = p.settings;
+  const pts: XY[] = [...p.ducts.flatMap(ductEnds), ...p.items.filter((i) => i.type !== 'fan')];
+  const N: Record<string, Node> = {}, E: Edge[] = [], seen: Record<string, 1> = {};
+  const node = (z: XY): Node => (N[key(z)] ??= { x: z.x, y: z.y, es: [], own: 0, kids: [], sum: 0, dp: 0 });
+
+  p.ducts.forEach((d, di) => {
+    const u: Record<string, XY> = {};
+    pts.filter((q) => onDuct(q, d)).forEach((q) => (u[key(q)] = { x: q.x, y: q.y }));
+    const l = Object.values(u).sort((a, b) => a.x - b.x || a.y - b.y);
+    for (let i = 1; i < l.length; i++) {
+      const a = l[i - 1], b = l[i], k = key(a) + '|' + key(b);
+      if (seen[k]) continue;
+      seen[k] = 1;
+      const e = { a, b, di, duct: d.id, len: Math.abs(a.x - b.x) + Math.abs(a.y - b.y), q: 0 } as Edge;
+      E.push(e);
+      for (const z of [a, b]) node(z).es.push(e);
+    }
+  });
+  for (const i of p.items)
+    if (i.type !== 'fan') {
+      const n = node(i);
+      if (i.type === 'unit') n.root = 1;
+      else { n.own += i.cfm; n.out = 1; }
+    }
+
+  const Q = Object.values(N).filter((n) => n.root);
+  Q.forEach((n) => (n.hit = 1));
+  let loop = false;
+  for (let i = 0; i < Q.length; i++)
+    for (const e of Q[i].es) {
+      if (e === Q[i].inn) continue;
+      const m = N[key(e.a) === key(Q[i]) ? key(e.b) : key(e.a)];
+      if (m.hit) { if (!e.used) loop = true; continue; }
+      m.hit = 1; m.inn = e; m.par = Q[i]; e.used = 1; e.to = m; Q[i].kids.push(e); Q.push(m);
+    }
+  for (let i = Q.length - 1; i >= 0; i--) {
+    const n = Q[i];
+    n.sum = n.own + n.kids.reduce((s, e) => s + e.q, 0);
+    if (n.inn) n.inn.q = n.sum;
+  }
+  for (const e of E) {
+    const o = p.ducts[e.di];
+    e.s = (o.size && parseSize(o.size)) || sizeFor(e.q, o.shape ? { ...set, shape: o.shape } : set);
+    e.v = e.q / e.s.area;
+  }
+
+  const counts: Record<string, number> = {}, F: Record<string, PlanFitting> = {}, shapes: Calc['shapes'] = [];
+  const add = (t: string) => (counts[t] = (counts[t] || 0) + 1);
+  const vert = (e: Edge) => e.a.x === e.b.x;
+  let worst = 0;
+
+  /* fittings: every joint becomes real pieces, and their lengths come off the straight duct */
+  const put = (type: string, z: Params, label: string) => {
+    const q = (F[label] ??= { type, label, z, par: { ...std(type, z), ...p.fittingOverrides[label], ...z }, qty: 0 });
+    q.qty++;
+    return q;
+  };
+  const trans = (a: Size, b: Size) =>
+    a.t === b.t ? null
+      : a.r && b.r ? put('cone', { A: a.w, B: b.w }, `Round reducer, ${a.t} to ${b.t}`)
+        : !a.r && !b.r ? put('rr', { W: a.w, H: a.h!, W2: b.w, H2: b.h! }, `Square transition, ${a.t} to ${b.t}`)
+          : a.r ? put('s2r', { W: b.w, H: b.h!, D: a.w }, `Round to square, ${a.t} to ${b.t}`)
+            : put('s2r', { W: a.w, H: a.h!, D: b.w }, `Square to round, ${a.t} to ${b.t}`);
+  const dir = (e: Edge): XY => ({ x: Math.sign(e.end.x - e.from.x), y: Math.sign(e.end.y - e.from.y) });
+  const open: Record<string, Size> = {};
+  for (const i of p.items)
+    if (i.open && i.type !== 'fan') { const o = parseSize(i.open); if (o) open[key(i)] = o; }
+  for (const e of E) {
+    const fwd = !e.to || key(e.to) === key(e.b);
+    e.from = fwd ? e.a : e.b; e.end = fwd ? e.b : e.a; e.t0 = e.t1 = 0; e.tr = [];
+  }
+  const quad = (o: XY, u: XY, s0: number, s1: number, w0: number, w1: number): XY[] =>
+    ([[s0, w0], [s1, w1], [s1, -w1], [s0, -w0]] as const).map(([s, w]) => ({ x: o.x + u.x * s - (u.y * w) / 24, y: o.y + u.y * s + (u.x * w) / 24 }));
+  const start = (k: Edge, a: Size, at: number) => {
+    const t = trans(a, k.s);
+    k.t0 = at;
+    if (t) { const L = t.par.L / 12; k.tr.push({ at, L, a: a.w, b: k.s.w, f: t.label }); k.t0 += L; }
+  };
+  const later: { n: Node; e: Edge; c: Edge; rc: number; f: string }[] = [];
+
+  for (const n of Q) {
+    const e = n.inn, k = n.kids;
+    if (!e) {
+      n.dp = 0;
+      for (const c of k) {
+        if (open[key(n)]) start(c, open[key(n)], 2.5);
+        else { c.t0 = 2.5; add('Unit connection, ' + c.s.t); }
+      }
+      continue;
+    }
+    const par = n.par!;
+    const turn = par.inn && vert(par.inn) !== vert(e), u = dir(e);
+    n.dp = par.dp + (e.len * friction(e.q, e.s.de)) / 100 + (turn ? (par.kids.length > 1 ? LOSS.branch : LOSS.elbow) * velocityPressure(e.v) : 0);
+    if (n.out) worst = Math.max(worst, n.dp);
+    if (!k.length) {
+      if (!n.out) add('End cap, ' + e.s.t);
+      else {
+        const o = open[key(n)], t = o && trans(e.s, o);
+        if (t) { e.t1 = t.par.L / 12; e.te = { L: e.t1, a: e.s.w, b: o.w, f: t.label }; }
+      }
+      continue;
+    }
+    if (k.length === 1 && vert(k[0]) !== vert(e)) {
+      const c = k[0];
+      const q = e.s.r ? put('relb', { D: e.s.w }, `Round elbow, ${e.s.t}`) : put('belb', { W: e.s.w, H: e.s.h! }, `Square elbow, ${e.s.t}`);
+      const rc = (e.s.r ? q.par.R : q.par.T + e.s.w / 2) / 12;
+      e.t1 = rc;
+      start(c, e.s, rc);
+      later.push({ n, e, c, rc, f: q.label });
+      continue;
+    }
+    const st = k.find((c) => vert(c) === vert(e)), br = k.filter((c) => c !== st);
+    const m = br.length ? Math.max(...br.map((c) => c.s.w)) / 24 + 0.25 : 0;
+    if (st) start(st, e.s, m);
+    else add('End cap, ' + e.s.t);
+    if (m) shapes.push({ p: quad(n, u, 0, m, e.s.w, e.s.w) });
+    for (const c of br) {
+      const h = e.s.w / 24;
+      let q: PlanFitting | null = null;
+      if (e.s.r && c.s.r) q = put('tap', { D: e.s.w, d: c.s.w }, `Round branch, ${c.s.t} on ${e.s.t}`);
+      else if (!e.s.r && !c.s.r) q = put('shoe', { W: c.s.w, H: c.s.h! }, `Square branch, ${c.s.t}`);
+      else if (c.s.r) q = put('pipe', { D: c.s.w, L: 6 }, `Round collar on square duct, ${c.s.t}`);
+      else add(`Square branch on round main, ${c.s.t} on ${e.s.t} (lay out on site)`);
+      const L = q ? q.par.L / 12 : 0;
+      c.t0 = h + L;
+      if (q) c.tr.push({ at: h, L, a: c.s.w, b: c.s.w, f: q.label });
+    }
+  }
+
+  for (const e of E) {
+    const u = dir(e), sum = e.t0 + e.t1, g = Math.min(1, (e.len * 0.98) / (sum || 1));
+    e.g = g; e.tight = sum > e.len + 0.01; e.net = Math.max(0, e.len - sum);
+    const w = e.s.w;
+    e.poly = quad(e.from, u, e.t0 * g, e.len - e.t1 * g, w, w);
+    const m = (e.t0 * g + e.len - e.t1 * g) / 2;
+    e.mid = { x: e.from.x + u.x * m, y: e.from.y + u.y * m };
+    for (const t of e.tr) shapes.push({ f: t.f, p: quad(e.from, u, t.at * g, (t.at + t.L) * g, t.a, t.b) });
+    if (e.te) shapes.push({ f: e.te.f, p: quad(e.from, u, e.len - e.te.L * g, e.len, e.te.a, e.te.b) });
+  }
+  for (const { n, e, c, rc, f } of later) {
+    const u = dir(e), v = dir(c), r1 = rc * Math.min(e.g, c.g), w = e.s.w / 24;
+    const o = { x: n.x + (v.x - u.x) * r1, y: n.y + (v.y - u.y) * r1 };
+    const arc = (r: number, b?: 1) => Array.from({ length: 11 }, (_, i) => {
+      const t = ((b ? 10 - i : i) * Math.PI) / 20;
+      return { x: o.x + r * (u.x * Math.sin(t) - v.x * Math.cos(t)), y: o.y + r * (u.y * Math.sin(t) - v.y * Math.cos(t)) };
+    });
+    if (r1 < rc - 1e-6)
+      for (const [q, d] of [[n, { x: -u.x, y: -u.y }], [n, v]] as const) shapes.push({ f, p: quad(q, d, 0, r1, e.s.w, e.s.w) });
+    shapes.push({ f, p: [...arc(r1 + w), ...arc(Math.max(0, r1 - w), 1)] });
+  }
+  return { E, N, counts, F, shapes, loop, worst };
+}

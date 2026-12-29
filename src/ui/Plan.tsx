@@ -1,0 +1,339 @@
+/* The 2D drawing. Coordinates are feet; `view` says which part of the building is on screen. */
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { calc, ductEnds, key, type Calc, type XY } from '../core/calc';
+import { DEFAULT_CFM, addDucts, dragEnd, exactEnd, inBuilding, move, onWall, quant, route, snapPoint, type Ref } from '../core/edit';
+import { feet, parseFeet, whole } from '../core/format';
+import { newId, type Project } from '../core/types';
+import { useStore } from '../state/store';
+import { useSize } from './useSize';
+
+interface View { x: number; y: number; k: number }
+type Draw = { a: XY; to: XY; kind: 'duct' | 'room' | 'measure'; done?: boolean };
+type Drag =
+  | { t: 'pan'; sx: number; sy: number; view: View }
+  | { t: 'move'; ref: Ref; at: XY; from: Project; moved: boolean }
+  | { t: 'end'; id: string; end: 0 | 1; from: Project }
+  | { t: 'draw'; sx: number; sy: number; second: boolean }
+  | { t: 'pinch' };
+
+const HINT: Record<string, string> = {
+  select: 'Tap anything to change it. Drag to move it. Drag empty space to pan.',
+  duct: 'Drag from the unit or an existing duct to where the air should go, or tap the start, then the end. Type a length and press Enter for an exact run.',
+  room: 'Drag a box to mark a room, or tap one corner and type a size such as 24x20.',
+  opening: 'Tap near an outside wall to add a door or opening.',
+  out: 'Tap where air should come out. Near a duct, it snaps on.',
+  unit: 'Tap where the makeup air unit goes.',
+  fan: 'Tap where a fan pulls air out of the building.',
+  measure: 'Drag, or tap two points, to measure a distance.',
+};
+
+const pth = (p: XY[]) => 'M' + p.map((q) => q.x.toFixed(3) + ' ' + q.y.toFixed(3)).join('L') + 'Z';
+
+export function Plan() {
+  const project = useStore((s) => s.project)!;
+  const { sel, tool, focus } = useStore();
+  const [box, size] = useSize<HTMLDivElement>();
+  const svg = useRef<SVGSVGElement>(null);
+  const [view, setView] = useState<View | null>(null);
+  const [draw, setDraw] = useState<Draw | null>(null);
+  const [typed, setTyped] = useState('');
+  const drag = useRef<Drag | null>(null);
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const c = useMemo(() => calc(project), [project]);
+  const s = project.settings;
+
+  const fit = () => size.w && setView({ x: s.length / 2, y: s.width / 2, k: Math.min(size.w / (s.length + 10), size.h / (s.width + 10)) });
+  useEffect(() => { if (!view && size.w) fit(); });
+  useEffect(() => { setDraw(null); setTyped(''); }, [tool]);
+  useEffect(() => { if (focus && view) setView({ x: focus.x, y: focus.y, k: Math.max(view.k, 16) }); }, [focus?.n]);
+
+  const v = view ?? { x: 0, y: 0, k: 10 };
+  const k = v.k, fs = 13 / k;
+  const zoomAt = (factor: number, sx: number, sy: number, from = v) => {
+    const nk = Math.min(200, Math.max(1, from.k * factor));
+    const wx = from.x + (sx - size.w / 2) / from.k, wy = from.y + (sy - size.h / 2) / from.k;
+    setView({ k: nk, x: wx - (sx - size.w / 2) / nk, y: wy - (sy - size.h / 2) / nk });
+  };
+  useEffect(() => {
+    const el = svg.current;
+    if (!el) return;
+    const wheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const r = el.getBoundingClientRect();
+      zoomAt(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), e.clientX - r.left, e.clientY - r.top);
+    };
+    el.addEventListener('wheel', wheel, { passive: false });
+    return () => el.removeEventListener('wheel', wheel);
+  });
+
+  const screen = (e: React.PointerEvent) => { const r = svg.current!.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+  const world = (q: { x: number; y: number }): XY => ({ x: v.x + (q.x - size.w / 2) / k, y: v.y + (q.y - size.h / 2) / k });
+  const reach = 14 / k;
+  const snapFor = (kind: Draw['kind'], w: XY) => (kind === 'duct' ? snapPoint(project, w, reach) : inBuilding(project, w));
+  const cancelDraw = () => { setDraw(null); setTyped(''); };
+
+  const finish = (d: Draw) => {
+    const st = useStore.getState();
+    if (d.kind === 'measure') return setDraw({ ...d, done: true });
+    cancelDraw();
+    if (d.kind === 'duct') { st.commit(addDucts(st.project!, route(st.project!, d.a, d.to))); useStore.setState({ sel: null }); return; }
+    const w = quant(Math.abs(d.a.x - d.to.x)), h = quant(Math.abs(d.a.y - d.to.y));
+    if (w < 1 || h < 1) return;
+    const id = newId();
+    st.commit({ ...st.project!, rooms: [...st.project!.rooms, { id, name: '', x: Math.min(d.a.x, d.to.x), y: Math.min(d.a.y, d.to.y), w, h }] });
+    useStore.setState({ sel: { kind: 'room', id }, tool: 'select' });
+  };
+
+  const enterTyped = () => {
+    if (!draw) return;
+    if (draw.kind === 'duct') {
+      const len = parseFeet(typed);
+      if (len && len > 0) finish({ ...draw, to: exactEnd(draw.a, draw.to, len) });
+    } else if (draw.kind === 'room') {
+      const [w, h] = typed.split(/[x×]/i).map((t) => parseFeet(t ?? ''));
+      if (w && h) finish({ ...draw, to: { x: draw.a.x + (draw.to.x < draw.a.x ? -w : w), y: draw.a.y + (draw.to.y < draw.a.y ? -h : h) } });
+    }
+  };
+
+  /* typing a number while a run is being drawn goes straight into the length box */
+  useEffect(() => {
+    if (!draw || draw.kind === 'measure') return;
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement).tagName === 'INPUT') return;
+      if (/^[\d.]$/.test(e.key)) { e.preventDefault(); setTyped((t) => t + e.key); document.getElementById('exact')?.focus(); }
+    };
+    addEventListener('keydown', onKey);
+    return () => removeEventListener('keydown', onKey);
+  }, [draw]);
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { cancelDraw(); if (drag.current) { drag.current = null; useStore.getState().cancel(); } } };
+    addEventListener('keydown', esc);
+    return () => removeEventListener('keydown', esc);
+  }, []);
+
+  const down = (e: React.PointerEvent) => {
+    const q = screen(e), w = world(q);
+    svg.current!.setPointerCapture(e.pointerId);
+    pointers.current.set(e.pointerId, q);
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    if (pointers.current.size === 2) { if (drag.current?.t === 'move' || drag.current?.t === 'end') useStore.getState().cancel(); drag.current = { t: 'pinch' }; cancelDraw(); return; }
+    if (e.button === 1) { drag.current = { t: 'pan', sx: q.x, sy: q.y, view: v }; return; }
+    if (e.button) return;
+    const st = useStore.getState();
+    if (tool === 'duct' || tool === 'room' || tool === 'measure') {
+      if (draw && !draw.done) { setDraw({ ...draw, to: snapFor(tool, w) }); drag.current = { t: 'draw', sx: q.x, sy: q.y, second: true }; return; }
+      const a = snapFor(tool, w);
+      setTyped('');
+      setDraw({ a, to: a, kind: tool });
+      drag.current = { t: 'draw', sx: q.x, sy: q.y, second: false };
+      return;
+    }
+    if (tool === 'out' || tool === 'unit' || tool === 'fan') {
+      const at = tool === 'out' ? snapPoint(project, w, reach, false) : inBuilding(project, w);
+      const id = newId();
+      st.commit({ ...project, items: [...project.items, { id, type: tool, x: at.x, y: at.y, cfm: DEFAULT_CFM[tool], name: '' }] });
+      useStore.setState({ sel: { kind: 'item', id } });
+      return;
+    }
+    if (tool === 'opening') {
+      const id = newId();
+      st.commit({ ...project, openings: [...project.openings, { id, name: '', width: 3, ...onWall(project, w) }] });
+      useStore.setState({ sel: { kind: 'opening', id }, tool: 'select' });
+      return;
+    }
+    const t = e.target as SVGElement;
+    const f = t.getAttribute('data-f');
+    if (f) { useStore.setState({ sel: { kind: 'fitting', id: f } }); return; }
+    const end = t.getAttribute('data-h');
+    if (end != null && sel?.kind === 'duct') { drag.current = { t: 'end', id: sel.id, end: +end as 0 | 1, from: project }; return; }
+    const hit = t.closest('[data-k]');
+    if (!hit) { useStore.setState({ sel: null }); drag.current = { t: 'pan', sx: q.x, sy: q.y, view: v }; return; }
+    const ref = { kind: hit.getAttribute('data-k') as Ref['kind'], id: hit.getAttribute('data-id')! };
+    useStore.setState({ sel: ref });
+    drag.current = { t: 'move', ref, at: w, from: project, moved: false };
+  };
+
+  const moveTo = (e: React.PointerEvent) => {
+    const q = screen(e), w = world(q), prev = pointers.current.get(e.pointerId);
+    const d = drag.current;
+    if (d?.t === 'pinch') {
+      if (!prev || pointers.current.size < 2) return;
+      const other = [...pointers.current].find(([id]) => id !== e.pointerId)![1];
+      const before = Math.hypot(prev.x - other.x, prev.y - other.y), after = Math.hypot(q.x - other.x, q.y - other.y);
+      const mid = { x: (q.x + other.x) / 2, y: (q.y + other.y) / 2 };
+      pointers.current.set(e.pointerId, q);
+      const panned = { k: v.k, x: v.x - (q.x - prev.x) / 2 / v.k, y: v.y - (q.y - prev.y) / 2 / v.k };
+      if (before > 0) zoomAt(after / before, mid.x, mid.y, panned);
+      return;
+    }
+    if (prev) pointers.current.set(e.pointerId, q);
+    if (draw && !draw.done && (tool === 'duct' || tool === 'room' || tool === 'measure')) setDraw({ ...draw, to: snapFor(tool, w) });
+    if (!d) return;
+    const st = useStore.getState();
+    if (d.t === 'pan') setView({ ...d.view, x: d.view.x - (q.x - d.sx) / d.view.k, y: d.view.y - (q.y - d.sy) / d.view.k });
+    else if (d.t === 'move') {
+      const dx = w.x - d.at.x, dy = w.y - d.at.y;
+      if (!d.moved && Math.hypot(dx, dy) * k < 4) return;
+      d.moved = true;
+      st.preview(move(d.from, d.ref, dx, dy, reach));
+    } else if (d.t === 'end') st.preview(dragEnd(d.from, d.id, d.end, w, reach));
+  };
+
+  const up = (e: React.PointerEvent) => {
+    pointers.current.delete(e.pointerId);
+    const d = drag.current;
+    if (d?.t === 'pinch') { if (!pointers.current.size) drag.current = null; return; }
+    drag.current = null;
+    if (!d) return;
+    if ((d.t === 'move' && d.moved) || d.t === 'end') useStore.getState().commit();
+    if (d.t === 'draw' && draw) {
+      const q = screen(e);
+      if (d.second || Math.hypot(q.x - d.sx, q.y - d.sy) > 8) {
+        const done = { ...draw, to: snapFor(draw.kind, world(q)) };
+        if (key(done.a) !== key(done.to)) finish(done);
+      }
+    }
+  };
+
+  const isSel = (kind: string, id: string) => sel?.kind === kind && sel.id === id;
+  const vb = `${v.x - size.w / 2 / k} ${v.y - size.h / 2 / k} ${size.w / k || 1} ${size.h / k || 1}`;
+
+  return (
+    <div className="plan" ref={box}>
+      <svg
+        ref={svg} viewBox={vb} role="img" aria-label="Floor plan with ductwork" data-testid="plan"
+        data-view={`${v.x},${v.y},${v.k}`}
+        style={{ cursor: tool === 'select' ? 'default' : 'crosshair' }}
+        onPointerDown={down} onPointerMove={moveTo} onPointerUp={up}
+        onPointerCancel={() => { pointers.current.clear(); drag.current = null; cancelDraw(); useStore.getState().cancel(); }}
+      >
+        {view && <Drawing project={project} c={c} k={k} isSel={isSel} />}
+        {draw && <Ghost project={project} draw={draw} k={k} fs={fs} />}
+      </svg>
+      <p className="hint">{HINT[tool]}</p>
+      <div className="zoom">
+        <button onClick={() => zoomAt(1 / 1.4, size.w / 2, size.h / 2)} aria-label="Zoom out">−</button>
+        <button onClick={fit} title="Zoom to fit">Fit</button>
+        <button onClick={() => zoomAt(1.4, size.w / 2, size.h / 2)} aria-label="Zoom in">+</button>
+      </div>
+      {draw && draw.kind !== 'measure' && (
+        <form className="exact" onSubmit={(e) => { e.preventDefault(); enterTyped(); }}>
+          <label>
+            {draw.kind === 'duct' ? 'Exact length, ft' : 'Size, ft (24x20)'}
+            <input id="exact" value={typed} onChange={(e) => setTyped(e.target.value)} inputMode={draw.kind === 'duct' ? 'decimal' : 'text'} autoComplete="off" />
+          </label>
+          <button type="submit">Draw</button>
+          <button type="button" onClick={cancelDraw}>Cancel</button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+function Label({ x, y, fs, k, children, ...rest }: { x: number; y: number; fs: number; k: number; children: React.ReactNode } & React.SVGProps<SVGTextElement>) {
+  return <text x={x} y={y} fontSize={fs} strokeWidth={3 / k} textAnchor="middle" {...rest}>{children}</text>;
+}
+
+function Drawing({ project: P, c, k, isSel }: { project: Project; c: Calc; k: number; isSel: (kind: string, id: string) => boolean }) {
+  const s = P.settings, fs = 13 / k, lw = 1.5 / k, sel = useStore((st) => st.sel);
+  const step = k >= 14 ? 1 : k >= 5 ? 5 : 10;
+  let grid = '';
+  for (let x = 0; x <= s.length; x += step) grid += `M${x} 0V${s.width}`;
+  for (let y = 0; y <= s.width; y += step) grid += `M0 ${y}H${s.length}`;
+  const selDuct = sel?.kind === 'duct' ? P.ducts.find((d) => d.id === sel.id) : undefined;
+  return (
+    <>
+      <rect x={0} y={0} width={s.length} height={s.width} fill="var(--sheet)" />
+      <path d={grid} stroke="var(--grid)" strokeWidth={1 / k} fill="none" />
+      {P.rooms.map((r) => (
+        <rect key={r.id} data-k="room" data-id={r.id} x={r.x} y={r.y} width={r.w} height={r.h} fill="var(--soft)" fillOpacity={0.7} stroke={isSel('room', r.id) ? 'var(--duct)' : 'var(--mut)'} strokeWidth={(isSel('room', r.id) ? 4 : 2) / k} />
+      ))}
+      <rect x={0} y={0} width={s.length} height={s.width} fill="none" stroke="var(--ink)" strokeWidth={4 / k} pointerEvents="none" />
+      {P.openings.map((o) => (
+        <g key={o.id} data-k="opening" data-id={o.id}>
+          <path d={o.vertical ? `M${o.x} ${o.y - o.width / 2}v${o.width}` : `M${o.x - o.width / 2} ${o.y}h${o.width}`} stroke={isSel('opening', o.id) ? 'var(--duct)' : 'var(--sheet)'} strokeWidth={7 / k} />
+          <path d={o.vertical ? `M${o.x} ${o.y - o.width / 2}v${o.width}` : `M${o.x - o.width / 2} ${o.y}h${o.width}`} stroke="var(--ink)" strokeWidth={1 / k} strokeDasharray={`${6 / k}`} />
+          <path d={o.vertical ? `M${o.x} ${o.y - o.width / 2}v${o.width}` : `M${o.x - o.width / 2} ${o.y}h${o.width}`} stroke="transparent" strokeWidth={22 / k} />
+        </g>
+      ))}
+      {c.E.map((e, i) => {
+        const bad = !e.used || !e.q, on = isSel('duct', e.duct);
+        const col = on ? 'var(--ink)' : bad || e.v > s.maxVelocity * 1.02 ? 'var(--fan)' : 'var(--duct)';
+        return (
+          <g key={i} data-k="duct" data-id={e.duct}>
+            <path d={pth(e.poly)} fill={bad ? 'var(--sheet)' : 'var(--fill)'} stroke={col} strokeWidth={on ? 3 / k : lw} strokeDasharray={bad ? `${5 / k}` : undefined} />
+            <path d={`M${e.a.x} ${e.a.y}L${e.b.x} ${e.b.y}`} stroke="transparent" strokeWidth={22 / k} />
+          </g>
+        );
+      })}
+      {c.shapes.map((q, i) => (
+        <path key={i} data-f={q.f} d={pth(q.p)} fill={q.f && sel?.kind === 'fitting' && sel.id === q.f ? 'var(--duct)' : 'var(--fit)'} stroke="var(--duct)" strokeWidth={lw} style={q.f ? { cursor: 'pointer' } : undefined} />
+      ))}
+      {P.items.map((o) => {
+        const h = isSel('item', o.id), off = o.type === 'out' && !c.N[key(o)]?.hit;
+        const z = Math.max(o.type === 'unit' ? 5 : 2, (o.type === 'unit' ? 34 : 18) / k), col = o.type === 'fan' || off ? 'var(--fan)' : 'var(--duct)', q = z * 0.35;
+        return (
+          <g key={o.id} data-k="item" data-id={o.id}>
+            <rect x={o.x - z / 2 - 6 / k} y={o.y - z / 2 - 6 / k} width={z + 12 / k} height={z + 12 / k} fill="transparent" />
+            {o.type === 'fan' ? (
+              <>
+                <circle cx={o.x} cy={o.y} r={z / 2} fill="var(--sheet)" stroke={col} strokeWidth={(h ? 4 : 2) / k} />
+                {[0, 120, 240].map((a) => <path key={a} d={`M${o.x} ${o.y}q${q} ${-q * 0.2} ${q * 0.5} ${-q}q${-q * 0.7} 0 ${-q * 0.5} ${q}`} fill={col} transform={`rotate(${a} ${o.x} ${o.y})`} />)}
+              </>
+            ) : (
+              <>
+                <rect x={o.x - z / 2} y={o.y - z / 2} width={z} height={z} fill={o.type === 'unit' ? 'var(--duct)' : 'var(--sheet)'} stroke={h ? 'var(--ink)' : col} strokeWidth={(h ? 4 : 2) / k} />
+                {o.type === 'out'
+                  ? <path d={`M${o.x - z / 2} ${o.y - z / 2}l${z} ${z}m0 ${-z}l${-z} ${z}`} stroke={col} strokeWidth={lw} />
+                  : <path d={`M${o.x - z * 0.25} ${o.y}h${z * 0.45}m${-z * 0.18} ${-z * 0.18}l${z * 0.18} ${z * 0.18}l${-z * 0.18} ${z * 0.18}`} fill="none" stroke="var(--on)" strokeWidth={2.5 / k} />}
+              </>
+            )}
+          </g>
+        );
+      })}
+      {P.rooms.map((r) => <Label key={r.id} x={r.x + r.w / 2} y={r.y + fs * 1.5} fs={fs} k={k}>{r.name || whole(r.w * r.h) + ' ft²'}</Label>)}
+      {c.E.map((e, i) => {
+        const vert = e.a.x === e.b.x, w = Math.max(e.s.w / 12, 5 / k), o = w / 2 + fs * 0.45, { x, y } = e.mid;
+        if (e.net * k <= e.s.t.length * 7 + 22) return null;
+        return vert
+          ? <Label key={i} x={x + o + fs * 0.75} y={y} fs={fs} k={k} transform={`rotate(-90 ${x + o + fs * 0.75} ${y})`}>{e.s.t}</Label>
+          : <Label key={i} x={x} y={y - o} fs={fs} k={k}>{e.s.t}</Label>;
+      })}
+      {P.items.map((o) => {
+        const z = Math.max(o.type === 'unit' ? 5 : 2, (o.type === 'unit' ? 34 : 18) / k);
+        return (
+          <g key={o.id}>
+            {(k >= 6 || o.type !== 'out' || isSel('item', o.id)) && <Label x={o.x} y={o.y + z / 2 + fs * 1.25} fs={fs} k={k}>{whole(o.cfm) + ' CFM'}</Label>}
+            {o.name && <Label x={o.x} y={o.y - z / 2 - fs * 0.5} fs={fs} k={k}>{o.name}</Label>}
+          </g>
+        );
+      })}
+      {selDuct && ductEnds(selDuct).map((p, i) => <circle key={i} data-h={i} cx={p.x} cy={p.y} r={9 / k} fill="var(--sheet)" stroke="var(--ink)" strokeWidth={3 / k} />)}
+    </>
+  );
+}
+
+function Ghost({ project, draw, k, fs }: { project: Project; draw: Draw; k: number; fs: number }) {
+  const { a, to } = draw;
+  if (draw.kind === 'room') {
+    const x = Math.min(a.x, to.x), y = Math.min(a.y, to.y), w = Math.abs(a.x - to.x), h = Math.abs(a.y - to.y);
+    return (
+      <g pointerEvents="none">
+        <rect x={x} y={y} width={w} height={h} fill="none" stroke="var(--duct)" strokeWidth={3 / k} />
+        <Label x={x + w / 2} y={y + h / 2} fs={fs} k={k}>{feet(w) + ' × ' + feet(h)}</Label>
+      </g>
+    );
+  }
+  const segs = draw.kind === 'duct' ? route(project, a, to) : [{ x1: a.x, y1: a.y, x2: to.x, y2: to.y }];
+  return (
+    <g pointerEvents="none">
+      <circle cx={a.x} cy={a.y} r={5 / k} fill="var(--duct)" />
+      {segs.map((d, i) => (
+        <g key={i}>
+          <path d={`M${d.x1} ${d.y1}L${d.x2} ${d.y2}`} stroke="var(--duct)" strokeOpacity={0.6} strokeWidth={(draw.kind === 'measure' ? 2 : 8) / k} strokeLinecap="round" />
+          <Label x={(d.x1 + d.x2) / 2} y={(d.y1 + d.y2) / 2 - fs * 0.7} fs={fs} k={k}>{feet(Math.hypot(d.x2 - d.x1, d.y2 - d.y1))}</Label>
+        </g>
+      ))}
+    </g>
+  );
+}
