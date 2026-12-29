@@ -18,10 +18,14 @@ export function Help() {
       </ol>
       <h3>Keys</h3>
       <table className="keys"><tbody>
-        {[['V', 'Select'], ['R', 'Room'], ['D', 'Duct'], ['O', 'Outlet'], ['M', 'Measure'], ['Tab', 'Switch 2D and 3D, while the drawing has focus'], ['Arrow keys', 'Move the drawing, while it has focus'], ['Delete', 'Remove what is selected'], ['Esc', 'Stop drawing or clear the selection'], ['Ctrl+S', 'Save'], ['Ctrl+Z', 'Undo'], ['Ctrl+Y', 'Redo']].map(([k, t]) => <tr key={k}><td><kbd>{k}</kbd></td><td>{t}</td></tr>)}
+        {[['V', 'Select'], ['R', 'Room'], ['D', 'Duct'], ['O', 'Outlet'], ['M', 'Measure'], ['Tab', 'Switch 2D and 3D, while the drawing has focus'], ['Arrow keys', 'Move the drawing, while it has focus'], ['. and ,', 'Select the next or previous thing on the plan'], ['Shift+arrows', 'Move the selected thing by one snap step'], ['Enter', 'Type in the selected thing\u2019s settings'], ['Delete', 'Remove what is selected'], ['Esc', 'Stop drawing or clear the selection; press again to leave the drawing'], ['Ctrl+S', 'Save'], ['Ctrl+Z', 'Undo'], ['Ctrl+Y', 'Redo']].map(([k, t]) => <tr key={k}><td><kbd>{k}</kbd></td><td>{t}</td></tr>)}
       </tbody></table>
       <h3>Where your work is kept</h3>
       <p>Every change is kept in this browser straight away. Clearing the browser's data erases that copy, so also connect a folder (Chrome or Edge) or download the project file. Nothing is sent to any server.</p>
+      <p>With a folder connected, the last 10 versions of each project are kept in “DUCT WORX backups” inside it. To go back, open Settings and press See backups.</p>
+      <h3>Without internet</h3>
+      <p>After one visit, DUCT WORX opens and works with no internet. To give it its own icon and window, press the install button on the projects page, or use your browser's menu: Install or Add to Home screen.</p>
+      <p>A new version arrives the next time you reload with internet.</p>
     </div>
   );
 }

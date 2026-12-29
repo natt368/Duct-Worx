@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { exampleShop } from '../../src/core/sample';
 import { readProject, writeProject } from '../../src/core/schema';
 import { getRecord } from '../../src/storage/db';
-import { BACKUPS, backup, reconcile } from '../../src/storage/folder';
+import { BACKUPS, backup, listBackups, readBackup, reconcile } from '../../src/storage/folder';
 import { importText, openFromFolder, recent } from '../../src/storage/library';
 import { Saver } from '../../src/storage/saver';
 import { FakeFolder } from './fakeFolder';
@@ -114,5 +114,17 @@ describe('opening', () => {
     const count = (await recent()).length;
     await expect(importText('{"app":', 'bad.ductworx')).rejects.toThrow(/damaged/);
     expect((await recent()).length).toBe(count);
+  });
+});
+
+describe('backups screen', () => {
+  it('lists kept versions newest first and reads one back', async () => {
+    const dir = new FakeFolder();
+    expect((await listBackups(Object.assign(new FakeFolder(), { getDirectoryHandle: async () => { throw new DOMException('NotFoundError', 'NotFoundError'); } })))).toEqual([]);
+    await backup(dir, 'abcdef123456', 'Bay 2.ductworx', 'one', new Date('2026-12-28T10:00:00Z'));
+    await backup(dir, 'abcdef123456', 'Bay 2.ductworx', 'two', new Date('2026-12-29T10:00:00Z'));
+    const list = await listBackups(dir);
+    expect(list.map((b) => [b.id, b.project, b.when])).toEqual([['abcdef12', 'Bay 2', '2026-12-29T10:00:00.000Z'], ['abcdef12', 'Bay 2', '2026-12-28T10:00:00.000Z']]);
+    expect(await readBackup(dir, list[1].file)).toBe('one');
   });
 });

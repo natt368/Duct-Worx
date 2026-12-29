@@ -2,7 +2,7 @@
 import { readProject, writeProject } from '../core/schema';
 import { newId, type Project } from '../core/types';
 import { allRecords, getRecord, putRecord, type Record_ } from './db';
-import { readFile, reconcile, type Folder } from './folder';
+import { readBackup, readFile, reconcile, type Folder } from './folder';
 
 const recordOf = (p: Project, extra: Partial<Record_> = {}): Record_ => ({
   id: p.id, name: p.name, modified: p.modified, length: p.settings.length, width: p.settings.width, text: writeProject(p), ...extra,
@@ -66,3 +66,11 @@ export const duplicate = async (id: string) => {
 };
 /** Takes it off the list only. Files in the folder are never deleted. */
 export const removeFromList = (id: string) => edit(id, (r) => ({ ...r, hidden: true }));
+
+/** A backup opened as its own separate project, so nothing that exists now changes. */
+export async function openBackupCopy(dir: Folder, file: string): Promise<Opened> {
+  const old = readProject(await readBackup(dir, file));
+  const p = copyOf(old, '(restored)');
+  await putRecord(recordOf(p));
+  return { project: p, note: `This is a separate copy taken from a backup. "${old.name}" was not changed.` };
+}

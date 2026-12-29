@@ -201,3 +201,7 @@ summary { font-size: 16px; font-weight: 700; cursor: pointer; padding: 6px 0; }
 }
 /* a short drawing (phone with the panel open) keeps only the buttons that matter */
 @container (max-height: 330px) { .hint, .show { display: none; } }
+
+.backups { max-width: 760px; }
+.backups .files { list-style: none; padding: 0; }
+.backups .files li { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid var(--line); }

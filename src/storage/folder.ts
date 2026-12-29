@@ -106,3 +106,25 @@ export function explain(e: unknown): string {
   if (n === 'NoModificationAllowedError') return 'The file is open or locked by another program.';
   return 'Saving failed: ' + ((e as Error)?.message || 'unknown reason');
 }
+
+export interface Backup { file: string; id: string; when: string; project: string }
+const BACKUP_NAME = /^\[([^\]]{1,8})\] (\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)-(\d{3})Z (.+)\.ductworx$/i;
+
+/** The kept earlier versions, newest first. */
+export async function listBackups(dir: Folder): Promise<Backup[]> {
+  let b: Folder;
+  try { b = await dir.getDirectoryHandle(BACKUPS); }
+  catch (e) { if ((e as DOMException).name === 'NotFoundError') return []; throw e; }
+  const out: Backup[] = [];
+  for await (const file of b.keys()) {
+    const m = file.match(BACKUP_NAME);
+    if (m) out.push({ file, id: m[1], when: `${m[2]}T${m[3]}:${m[4]}:${m[5]}.${m[6]}Z`, project: m[7] });
+  }
+  return out.sort((x, y) => y.when.localeCompare(x.when));
+}
+
+export async function readBackup(dir: Folder, file: string): Promise<string> {
+  const text = await readFile(await dir.getDirectoryHandle(BACKUPS), file);
+  if (text === null) throw new Error('That backup is no longer in the folder.');
+  return text;
+}
