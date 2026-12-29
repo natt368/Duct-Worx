@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, test, type Page } from '@playwright/test';
+import { chromium, expect, test, type Page } from '@playwright/test';
 
 /** Where a point in feet is on screen. */
 async function at(page: Page, x: number, y: number) {
@@ -90,7 +90,11 @@ const folderFile = (page: Page, name: string, write?: string) =>
     return (await h.getFile()).text();
   }, [name, write ?? null]);
 
-test('connected folder: saves real files and never overwrites a change made elsewhere', async ({ page }) => {
+test('connected folder: saves real files and never overwrites a change made elsewhere', async ({ baseURL, viewport }, info) => {
+  /* A normal profile on disk, as a person would have. In the default private-style profile the browser
+     crashed on GitHub's machines while reading the remembered folder back. */
+  const context = await chromium.launchPersistentContext(info.outputPath('profile'), { baseURL, viewport });
+  const page = context.pages()[0] ?? (await context.newPage());
   await page.addInitScript(fakePicker);
   await page.goto('./');
   await page.getByRole('button', { name: 'Connect a folder' }).click();
@@ -115,6 +119,7 @@ test('connected folder: saves real files and never overwrites a change made else
   await expect(page.getByTestId('status')).toHaveText('Saved to folder');
   expect(await folderFile(page, 'Bay 2.ductworx')).toBe(theirs);
   expect(JSON.parse(await folderFile(page, 'Bay 2 (2).ductworx')).customer).toBe('Mine');
+  await context.close();
 });
 
 test('example shop: drag, undo, fittings, materials', async ({ page }) => {
