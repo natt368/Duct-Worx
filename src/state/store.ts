@@ -1,0 +1,63 @@
+/* The open project, undo history and what is selected. */
+import { create } from 'zustand';
+import type { Ref } from '../core/edit';
+import { std } from '../core/fittings';
+import { writeProject } from '../core/schema';
+import type { Params, Project } from '../core/types';
+import { Saver, type Status } from '../storage/saver';
+
+export const saver = new Saver();
+export type Tool = 'select' | 'room' | 'opening' | 'duct' | 'out' | 'unit' | 'fan' | 'measure';
+export type Selection = Ref | { kind: 'fitting'; id: string } | null;
+export type Current = { src: 'plan'; label: string } | { src: 'extra'; id: string } | { src: 'new' } | null;
+export interface Draft { type: string; name: string; qty: number; par: Params }
+
+interface State {
+  project: Project | null;
+  /** last committed state: previews (while dragging or typing) sit on top of it */
+  base: Project | null;
+  past: Project[];
+  future: Project[];
+  sel: Selection;
+  tool: Tool;
+  focus: { x: number; y: number; n: number } | null;
+  current: Current;
+  draft: Draft;
+  status: Status;
+  load(p: Project): void;
+  preview(p: Project): void;
+  commit(p?: Project): void;
+  cancel(): void;
+  undo(): void;
+  redo(): void;
+}
+
+export const useStore = create<State>((set, get) => ({
+  project: null, base: null, past: [], future: [], sel: null, tool: 'select', focus: null, current: null,
+  draft: { type: 's2r', name: '', qty: 1, par: std('s2r', { W: 20, H: 14, D: 14 }) },
+  status: saver.status,
+  load: (p) => set({ project: p, base: p, past: [], future: [], sel: null, tool: 'select', current: null, focus: null }),
+  preview: (p) => set({ project: p }),
+  commit: (p) => {
+    const { base, past } = get(), next = p ?? get().project;
+    if (!base || !next) return;
+    if (writeProject(next) === writeProject(base)) return set({ project: base });
+    const stamped = { ...next, modified: new Date().toISOString() };
+    set({ project: stamped, base: stamped, past: [...past.slice(-99), base], future: [] });
+    saver.change(stamped);
+  },
+  cancel: () => set({ project: get().base }),
+  undo: () => {
+    const { past, base, future } = get(), prev = past.at(-1);
+    if (!prev || !base) return;
+    set({ project: prev, base: prev, past: past.slice(0, -1), future: [base, ...future], sel: null });
+    saver.change(prev);
+  },
+  redo: () => {
+    const { past, base, future } = get(), next = future[0];
+    if (!next || !base) return;
+    set({ project: next, base: next, past: [...past, base], future: future.slice(1), sel: null });
+    saver.change(next);
+  },
+}));
+saver.subscribe((status) => useStore.setState({ status }));

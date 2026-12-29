@@ -1,0 +1,43 @@
+import { useMemo, useState } from 'react';
+import { calc } from '../core/calc';
+import { whole } from '../core/format';
+import { summarize, type Problem } from '../core/report';
+import { useStore } from '../state/store';
+
+export function BottomBar() {
+  const project = useStore((s) => s.project)!;
+  const sum = useMemo(() => summarize(project, calc(project)), [project]);
+  const [open, setOpen] = useState(false);
+  const [turn, setTurn] = useState(0);
+
+  const show = (q: Problem) => {
+    if (!q.targets.length) return;
+    const t = q.targets[turn % q.targets.length];
+    setTurn(turn + 1);
+    const d = t.kind === 'duct' ? project.ducts.find((x) => x.id === t.id) : undefined;
+    const at = d ? { x: (d.x1 + d.x2) / 2, y: (d.y1 + d.y2) / 2 } : project.items.find((x) => x.id === t.id);
+    if (at) useStore.setState({ sel: t, tool: 'select', focus: { x: at.x, y: at.y, n: turn + 1 } });
+    if (!location.hash.match(/^#\/p\/[^/]+$/)) location.hash = `#/p/${project.id}`;
+  };
+  const nums: [string, string][] = [
+    [whole(sum.delivered) + ' CFM', 'makeup air'],
+    [whole(sum.exhaust) + ' CFM', 'exhaust'],
+    [whole(sum.ductLength) + ' ft', 'straight duct'],
+    [sum.worst.toFixed(2) + '"', 'w.g. worst outlet'],
+  ];
+  return (
+    <footer className="bottom">
+      {nums.map(([n, l]) => <div key={l}><b>{n}</b> {l}</div>)}
+      <button className={sum.problems.length ? 'warn' : ''} aria-expanded={open} onClick={() => setOpen(!open)}>
+        {sum.problems.length ? `${sum.problems.length} to check` : 'No problems'}
+      </button>
+      {open && (
+        <div className="problems" role="region" aria-label="Problems">
+          {sum.problems.length ? (
+            <ul>{sum.problems.map((q, i) => <li key={i}>{q.targets.length ? <button className="link" onClick={() => show(q)}>{q.text}</button> : q.text}</li>)}</ul>
+          ) : <p>{sum.ok}</p>}
+        </div>
+      )}
+    </footer>
+  );
+}

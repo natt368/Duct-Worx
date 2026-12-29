@@ -1,0 +1,56 @@
+import { useEffect, useState } from 'react';
+
+interface Props {
+  label: string;
+  value: string | number;
+  type?: 'number' | 'text';
+  onPreview?: (v: string) => void;
+  onCommit: (v: string) => void;
+  /** returns a message when the typed text cannot be used */
+  check?: (v: string) => string | null;
+  placeholder?: string;
+  disabled?: boolean;
+  min?: number;
+  max?: number;
+  step?: number | 'any';
+}
+
+/** A box that shows the change while you type and records one undo step when you leave it. */
+export function Field({ label, value, type = 'text', onPreview, onCommit, check, ...rest }: Props) {
+  const [text, setText] = useState(String(value));
+  const [editing, setEditing] = useState(false);
+  useEffect(() => { if (!editing) setText(String(value)); }, [value, editing]);
+  const problem = (v: string) => {
+    if (type === 'number') {
+      const n = Number(v);
+      if (v === '' || !isFinite(n)) return 'Type a number';
+      if (rest.min !== undefined && n < rest.min) return `Lowest is ${rest.min}`;
+      if (rest.max !== undefined && n > rest.max) return `Highest is ${rest.max}`;
+    }
+    return check?.(v) ?? null;
+  };
+  const bad = editing ? problem(text) : null;
+  const done = () => {
+    setEditing(false);
+    const ok = !problem(text);
+    if (!ok) setText(String(value));
+    /* a half-typed value goes back to the last good one, and that is what gets saved */
+    if (editing) onCommit(ok ? text : String(value));
+  };
+  return (
+    <label className="field">
+      {label}
+      <input
+        {...rest}
+        type={type}
+        step={rest.step ?? (type === 'number' ? 'any' : undefined)}
+        value={text}
+        aria-invalid={!!bad}
+        onChange={(e) => { setEditing(true); setText(e.target.value); if (!problem(e.target.value)) onPreview?.(e.target.value); }}
+        onBlur={done}
+        onKeyDown={(e) => { if (e.key === 'Enter') done(); }}
+      />
+      {bad && <span className="bad">{bad}</span>}
+    </label>
+  );
+}

@@ -84,9 +84,10 @@ export class Saver {
   }
   stop() { this.timers.forEach(clearTimeout); this.timers = []; }
   async close(): Promise<void> {
-    this.stop();
-    if (this.latest) await this.flush();
-    this.latest = null;
+    const p = this.latest;
+    if (p) await this.flush();
+    /* another project may have been opened while this one was still saving */
+    if (this.latest === p) this.latest = null;
   }
 
   /** Call after every change. The browser copy follows within a second, the folder shortly after. */
