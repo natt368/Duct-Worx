@@ -451,3 +451,20 @@ test('keyboard: pick, move, edit and leave the drawing without a mouse', async (
   await page.keyboard.press('Escape');
   await expect.poll(() => page.evaluate(() => !document.activeElement?.closest('.plan'))).toBe(true);
 });
+
+test('snap: fine by default, shown before clicking, and changeable on the drawing', async ({ page }) => {
+  await newProject(page, 'Snap');
+  await expect(page.getByLabel('Snap', { exact: true })).toHaveValue('1');
+  await tool(page, 'Outlet');
+  const p = await at(page, 20.3, 10.2);
+  await page.mouse.move(p.x, p.y);
+  await expect(page.getByTestId('snap')).toBeVisible();
+  for (let i = 0; i < 4; i++) await page.getByRole('button', { name: 'Zoom in' }).click();
+  await expect(page.getByTestId('fine-grid')).toBeAttached();
+  await page.getByLabel('Snap', { exact: true }).selectOption('6');
+  await page.getByRole('button', { name: 'Fit' }).click();
+  await click(page, 20.2, 10.2);
+  const file = await download(page, async () => { await page.getByRole('button', { name: /^Export/ }).click(); await page.getByRole('button', { name: /Project file/ }).click(); });
+  const out = JSON.parse(file.data.toString()).items[0];
+  expect([out.x, out.y]).toEqual([20, 10]);
+});

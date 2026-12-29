@@ -5,7 +5,7 @@ import { ROOM_USES, newId, type Project, type Settings } from './types';
 
 export const DEFAULTS: Settings = {
   length: 94, width: 50, wallHeight: 16, shape: 'rect', maxDuctHeight: 14, friction: 0.05, maxVelocity: 1200,
-  ductElevation: 13, gauge: 24, seam: 0.5, end: 1, outsideTemp: -35, supplyTemp: 18, snap: 6, bendOn: false, kFactor: 0.45, bendRadius: 0.06, sheet: 120,
+  ductElevation: 13, gauge: 24, seam: 0.5, end: 1, outsideTemp: -35, supplyTemp: 18, snap: 1, bendOn: false, kFactor: 0.45, bendRadius: 0.06, sheet: 120,
 };
 export const LIMITS: Record<string, [number, number]> = {
   length: [10, 600], width: [10, 600], wallHeight: [7, 60], maxDuctHeight: [6, 60], friction: [0.02, 0.5],

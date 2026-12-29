@@ -6,6 +6,7 @@ import { feet, parseFeet, whole } from '../core/format';
 import { newId, type Project } from '../core/types';
 import { looking, useStore, type Selection } from '../state/store';
 import { BottomStrip, TopStrip, Zoom } from './Overlay';
+import { snapOptions } from './Settings';
 import { useSize } from './useSize';
 
 /** `fitted` means the whole building is being shown, so it refits when the window or a panel changes size */
@@ -43,6 +44,8 @@ export function Plan() {
   const [view, setView] = useState<View | null>(() => (looking.plan[project.id] as View | undefined) ?? null);
   const [draw, setDraw] = useState<Draw | null>(null);
   const [typed, setTyped] = useState('');
+  /* where a mouse click would land, shown before clicking */
+  const [hover, setHover] = useState<XY | null>(null);
   const drag = useRef<Drag | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const c = useMemo(() => calc(project), [project]);
@@ -56,7 +59,7 @@ export function Plan() {
   const fit = () => { if (size.w) setView(fitted()); };
   useEffect(() => { if (size.w && (!view || view.fitted)) fit(); }, [size.w, size.h, s.length, s.width]);
   useEffect(() => { if (view) looking.plan[project.id] = view; }, [view]);
-  useEffect(() => { setDraw(null); setTyped(''); }, [tool]);
+  useEffect(() => { setDraw(null); setTyped(''); setHover(null); }, [tool]);
   useEffect(() => {
     if (!focus || !size.w) return;
     setView({ x: focus.x, y: focus.y, k: Math.max((view ?? fitted()).k, 16) });
@@ -197,6 +200,9 @@ export function Plan() {
       return;
     }
     if (prev) pointers.current.set(e.pointerId, q);
+    if (e.pointerType === 'mouse' && !d && (twoPoint(tool) ? tool !== 'scale' && !(draw && !draw.done) : tool === 'out' || tool === 'unit' || tool === 'fan'))
+      setHover(tool === 'duct' || tool === 'out' ? snapPoint(project, w, reach, tool === 'duct') : inBuilding(project, w));
+    else if (hover) setHover(null);
     if (draw && !draw.done && twoPoint(tool)) setDraw({ ...draw, to: snapFor(tool, w) });
     if (!d) return;
     const st = useStore.getState();
@@ -253,10 +259,17 @@ export function Plan() {
         data-view={`${v.x},${v.y},${v.k}`}
         style={{ cursor: tool === 'select' ? 'default' : 'crosshair' }}
         onPointerDown={down} onPointerMove={moveTo} onPointerUp={up}
+        onPointerLeave={() => setHover(null)}
         onPointerCancel={() => { pointers.current.clear(); drag.current = null; cancelDraw(); useStore.getState().cancel(); }}
       >
         {view && <Drawing project={project} c={c} k={k} sel={sel} />}
         {draw && <Ghost project={project} draw={draw} k={k} fs={fs} />}
+        {hover && !(draw && !draw.done) && (
+          <g pointerEvents="none" data-testid="snap">
+            <path d={`M${hover.x - 9 / k} ${hover.y}h${18 / k}M${hover.x} ${hover.y - 9 / k}v${18 / k}`} stroke="var(--ink)" strokeWidth={1.5 / k} />
+            <Label x={hover.x + 12 / k} y={hover.y - 10 / k} fs={fs} k={k} textAnchor="start">{feet(hover.x) + ' , ' + feet(hover.y)}</Label>
+          </g>
+        )}
       </svg>
       <TopStrip hint={empty && tool === 'select' ? 'To start, choose Makeup unit and tap where it goes. Then choose Duct and drag from the unit.' : HINT[tool]} />
       <BottomStrip>
@@ -280,6 +293,11 @@ export function Plan() {
             <button type="button" onClick={cancelDraw}>Cancel</button>
           </form>
         )}
+        <label className="snap">Snap
+          <select aria-label="Snap" value={s.snap} onChange={(e) => { const st = useStore.getState(); st.commit({ ...st.project!, settings: { ...st.project!.settings, snap: +e.target.value } }); }}>
+            {snapOptions(s.snap)}
+          </select>
+        </label>
         <Zoom zoom={(f) => zoomAt(f, size.w / 2, size.h / 2)} fit={fit} />
       </BottomStrip>
     </div>
@@ -297,12 +315,22 @@ const Drawing = memo(function Drawing({ project: P, c, k, sel }: { project: Proj
   let grid = '';
   for (let x = 0; x <= s.length; x += step) grid += `M${x} 0V${s.width}`;
   for (let y = 0; y <= s.width; y += step) grid += `M0 ${y}H${s.length}`;
+  /* the smallest of these that is no finer than the snap step and still far enough apart to see */
+  const fine = s.snap ? [s.snap, 1, 3, 6, 12].filter((n) => n >= s.snap && n < step * 12).sort((a, b) => a - b).find((n) => (n / 12) * k >= 8) : undefined;
   const selDuct = sel?.kind === 'duct' ? P.ducts.find((d) => d.id === sel.id) : undefined;
   return (
     <>
       <rect x={0} y={0} width={s.length} height={s.width} fill="var(--sheet)" />
       {bg && <image data-testid="picture" href={bg.data} x={bg.x} y={bg.y} width={bg.w * bg.ftPerPx} height={bg.h * bg.ftPerPx} opacity={bg.fade} preserveAspectRatio="none" />}
-      <path d={grid} stroke="var(--grid)" strokeWidth={1 / k} fill="none" />
+      {fine !== undefined && (
+        <>
+          <pattern id="fine" width={fine / 12} height={fine / 12} patternUnits="userSpaceOnUse">
+            <path d={`M0 0H${fine / 12}M0 0V${fine / 12}`} stroke="var(--grid)" strokeWidth={1.2 / k} fill="none" />
+          </pattern>
+          <rect data-testid="fine-grid" x={0} y={0} width={s.length} height={s.width} fill="url(#fine)" opacity={0.6} pointerEvents="none" />
+        </>
+      )}
+      <path d={grid} stroke="var(--grid)" strokeWidth={(fine !== undefined ? 2 : 1) / k} fill="none" />
       {P.rooms.map((r) => (
         <rect key={r.id} data-k="room" data-id={r.id} x={r.x} y={r.y} width={r.w} height={r.h} fill="var(--soft)" fillOpacity={bg ? 0.2 : 0.7} stroke={isSel('room', r.id) ? 'var(--duct)' : 'var(--mut)'} strokeWidth={(isSel('room', r.id) ? 4 : 2) / k} />
       ))}

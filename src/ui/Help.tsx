@@ -9,6 +9,7 @@ export function Help() {
       <ol>
         <li>Place the makeup air unit.</li>
         <li>Choose Duct and drag from the unit to where the air should go. Type a length and press Enter for an exact run.</li>
+        <li>Things snap to the grid. Pick how fine with Snap, at the bottom of the drawing; zoom in to see the finer lines.</li>
         <li>Add outlets and exhaust fans. Sizes, airflow and fittings work themselves out.</li>
         <li>Set heights: the usual duct height is under Settings. A single duct, outlet or fan can have its own, and drops and risers are added for you.</li>
         <li>To trace a floor plan, open Settings, add the picture or PDF, then press Set scale and tap two points a known distance apart.</li>
