@@ -181,7 +181,12 @@ const example = async (page: Page) => {
   await expect(page.getByText('4,000 CFM makeup air')).toBeVisible();
 };
 const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
-const tab = (page: Page, name: string) => page.getByRole('navigation', { name: 'Views' }).getByRole('link', { name }).click();
+/** Changes page and waits until the new one is drawn. */
+const tab = async (page: Page, name: string) => {
+  const link = page.getByRole('navigation', { name: 'Views' }).getByRole('link', { name });
+  await link.click();
+  await expect(link).toHaveAttribute('aria-current', 'page');
+};
 /** Nothing sits on top of the middle of the button. */
 const reachable = (page: Page, name: string) => button(page, name).evaluate((el) => {
   const r = el.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
