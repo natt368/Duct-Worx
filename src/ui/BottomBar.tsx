@@ -15,7 +15,8 @@ export function BottomBar() {
     const t = q.targets[turn % q.targets.length];
     setTurn(turn + 1);
     const d = t.kind === 'duct' ? project.ducts.find((x) => x.id === t.id) : undefined;
-    const at = d ? { x: (d.x1 + d.x2) / 2, y: (d.y1 + d.y2) / 2 } : project.items.find((x) => x.id === t.id);
+    const room = t.kind === 'room' ? project.rooms.find((x) => x.id === t.id) : undefined;
+    const at = d ? { x: (d.x1 + d.x2) / 2, y: (d.y1 + d.y2) / 2 } : room ? { x: room.x + room.w / 2, y: room.y + room.h / 2 } : project.items.find((x) => x.id === t.id);
     if (at) useStore.setState({ sel: t, tool: 'select', focus: { x: at.x, y: at.y, n: turn + 1 } });
     if (!location.hash.match(/^#\/p\/[^/]+$/)) location.hash = `#/p/${project.id}`;
   };

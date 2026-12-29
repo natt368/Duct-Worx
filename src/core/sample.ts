@@ -13,5 +13,8 @@ export function exampleShop(): Project {
     ...[20, 38, 56].flatMap((x) => [I('out', x, 7, 600), I('out', x, 25, 600)]),
     I('out', 72, 38, 400), I('fan', 52, 46, 2200, 'Wash bay'), I('fan', 10, 45, 1600, 'Welding'),
   ];
+  /* grilles hang below the main, and the two rooms have their own ceilings */
+  p.items = p.items.map((i) => (i.type === 'out' ? { ...i, z: 11 } : i));
+  p.rooms = p.rooms.map((r) => ({ ...r, use: r.name === 'Office' ? ('office' as const) : ('wash bay' as const), ceiling: r.name === 'Office' ? 14 : 16 }));
   return p;
 }

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { remove } from '../core/edit';
 import { TEST_PIECE } from '../core/safety';
 import { STATE_TEXT } from '../storage/saver';
@@ -12,6 +12,9 @@ import { Materials } from './Materials';
 import { Plan } from './Plan';
 import { SidePanel } from './SidePanel';
 
+/* 3D is large, so it is only loaded when first opened */
+const View3D = lazy(() => import('./View3D'));
+
 const TOOLS: [Tool, string, string, string?][] = [
   ['select', 'Select', '↖', 'V'], ['room', 'Room', '▭', 'R'], ['opening', 'Wall opening', '╫'], ['duct', 'Duct', '═', 'D'],
   ['out', 'Outlet', '⊠', 'O'], ['unit', 'Makeup unit', '■'], ['fan', 'Exhaust fan', '✣'], ['measure', 'Measure', '↔', 'M'],
@@ -19,7 +22,7 @@ const TOOLS: [Tool, string, string, string?][] = [
 
 export function Workspace({ view }: { view: string }) {
   const project = useStore((s) => s.project)!;
-  const { tool, status, past, future } = useStore();
+  const { tool, status, past, future, mode } = useStore();
   const [panel, setPanel] = useState(() => innerWidth > 800);
   const [menu, setMenu] = useState(false);
   const [note, setNote] = useState('');
@@ -39,6 +42,12 @@ export function Workspace({ view }: { view: string }) {
       if (mod && k === 'z') { e.preventDefault(); (e.shiftKey ? redo : undo)(); return; }
       if (mod && k === 'y') { e.preventDefault(); redo(); return; }
       if (mod || e.altKey || !plan) return;
+      /* Tab switches 2D and 3D only while the drawing itself has focus, so it still moves between controls */
+      if (k === 'tab' && !e.shiftKey && (e.target as HTMLElement).closest('.plan')?.matches(':focus')) {
+        e.preventDefault();
+        useStore.setState((s) => ({ mode: s.mode === '2d' ? '3d' : '2d' }));
+        return;
+      }
       const t = TOOLS.find((x) => x[3]?.toLowerCase() === k);
       if (t) { useStore.setState({ tool: t[0] }); return; }
       const { sel, project: p } = useStore.getState();
@@ -61,7 +70,12 @@ export function Workspace({ view }: { view: string }) {
         <button onClick={undo} disabled={!past.length} title="Undo (Ctrl+Z)">Undo</button>
         <button onClick={redo} disabled={!future.length} title="Redo (Ctrl+Y)">Redo</button>
         <nav aria-label="Views">{link('', 'Plan')}{link('fittings', 'Fittings')}{link('materials', 'Materials')}{link('help', 'Help')}</nav>
-        <span className="seg" role="group" aria-label="Drawing mode"><button aria-pressed="true">2D</button><button disabled title="The 3D view comes in the next stage">3D</button></span>
+        <span className="seg" role="group" aria-label="Drawing mode">
+          {(['2d', '3d'] as const).map((m) => (
+            <button key={m} aria-pressed={mode === m} title="Switch with Tab while the drawing has focus"
+              onClick={() => { useStore.setState({ mode: m, tool: 'select' }); if (!plan) location.hash = `#/p/${project.id}`; }}>{m.toUpperCase()}</button>
+          ))}
+        </span>
         <button onClick={save} title="Save (Ctrl+S)">Save</button>
         <div className="menu">
           <button aria-expanded={menu} onClick={() => setMenu(!menu)}>Export ▾</button>
@@ -92,14 +106,14 @@ export function Workspace({ view }: { view: string }) {
       <main className="mid">
         {plan ? (
           <>
-            <div className="tools" role="toolbar" aria-label="Drawing tools" aria-orientation="vertical">
+            {mode === '2d' && <div className="tools" role="toolbar" aria-label="Drawing tools" aria-orientation="vertical">
               {TOOLS.map(([t, label, icon, k]) => (
                 <button key={t} aria-pressed={tool === t} title={k ? `${label} (${k})` : label} onClick={() => useStore.setState({ tool: t })}>
                   <span aria-hidden="true">{icon}</span>{label}
                 </button>
               ))}
-            </div>
-            <Plan key={project.id} />
+            </div>}
+            {mode === '2d' ? <Plan key={project.id} /> : <Suspense fallback={<div className="plan"><p className="hint">Loading 3D…</p></div>}><View3D /></Suspense>}
             <aside className={panel ? '' : 'shut'}>
               <button className="collapse" aria-expanded={panel} onClick={() => setPanel(!panel)}>{panel ? 'Hide ›' : '‹ Panel'}</button>
               {panel && <SidePanel />}

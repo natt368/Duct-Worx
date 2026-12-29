@@ -10,6 +10,8 @@ import { prototype } from './prototype';
 
 const protoFile = () => {
   const p = exampleShop(), s = p.settings;
+  p.items = p.items.map(({ z: _, ...i }) => i);
+  p.rooms = p.rooms.map(({ use: _u, ceiling: _c, ...r }) => r);
   return {
     set: { w: s.length, h: s.width, shape: s.shape, tall: 14, fr: 0.08, vel: 1200, tout: -35, tin: 18, seam: 0.5, end: 1, ga: '24' },
     rooms: p.rooms.map(({ id: _, ...r }) => r),

@@ -145,3 +145,32 @@ test('example shop: drag, undo, fittings, materials', async ({ page }) => {
   await page.goto('./');
   await page.screenshot({ path: 'test-results/home.png' });
 });
+
+test('3D view: same job, same selection, edits show in both', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Try the example shop' }).click();
+  await expect(page.getByText('4,000 CFM makeup air')).toBeVisible();
+  await page.getByRole('button', { name: '3D', exact: true }).click();
+  const canvas = page.getByTestId('view3d').locator('canvas');
+  await expect(canvas).toBeVisible();
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: 'test-results/3d-corner.png' });
+  await page.getByRole('button', { name: 'Top', exact: true }).click();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: 'test-results/3d-top.png' });
+  /* from above, the middle of the building's long main sits left of centre: click along it until it is picked */
+  const box = (await canvas.boundingBox())!;
+  const panel = page.locator('aside');
+  for (let dy = -0.25; dy <= 0 && !(await panel.getByRole('heading', { name: 'Duct', exact: true }).isVisible()); dy += 0.012)
+    await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * (0.5 + dy));
+  await expect(panel.getByRole('heading', { name: 'Duct', exact: true })).toBeVisible();
+  await panel.getByLabel('Height to duct centre, ft').fill('10');
+  await panel.getByLabel('Height to duct centre, ft').press('Enter');
+  await page.getByRole('button', { name: '2D', exact: true }).click();
+  await expect(panel.getByLabel('Height to duct centre, ft')).toHaveValue('10');
+  await expect(page.getByTestId('plan').getByText(/^(Up|Down) /).first()).toBeAttached();
+  expect(errors).toEqual([]);
+});

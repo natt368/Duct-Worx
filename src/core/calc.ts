@@ -10,12 +10,24 @@ export interface Edge {
   tr: { at: number; L: number; a: number; b: number; f: string }[];
   te?: { L: number; a: number; b: number; f: string };
   g: number; tight: boolean; net: number; poly: XY[]; mid: XY;
+  /** duct centre height, ft, and pressure lost in any riser at its start */
+  z: number; loss: number;
 }
 export interface Node extends XY {
   es: Edge[]; own: number; kids: Edge[]; root?: 1; out?: 1; hit?: 1; inn?: Edge; par?: Node; sum: number; dp: number;
 }
 export interface PlanFitting { type: string; label: string; z: Params; par: Params; qty: number }
+/** A vertical piece: between two duct heights, or a drop to an outlet. */
+export interface Riser {
+  x: number; y: number; z0: number; z1: number; s: Size; duct: string; label: string;
+  /** heading arriving at the bottom/top elbow, and leaving the second one (none for a drop) */
+  inDir: XY; outDir?: XY; rc: number; net: number; tight: boolean;
+}
+/** A level elbow, for drawing in 3D. */
+export interface Bend { n: XY; inDir: XY; outDir: XY; r: number; s: Size; z: number; f: string; duct: string }
 export interface Calc {
+  risers: Riser[];
+  bends: Bend[];
   E: Edge[];
   N: Record<string, Node>;
   /** fittings that are not drawn as patterns, counted by name */
@@ -47,7 +59,7 @@ export function calc(p: Project): Calc {
       const a = l[i - 1], b = l[i], k = key(a) + '|' + key(b);
       if (seen[k]) continue;
       seen[k] = 1;
-      const e = { a, b, di, duct: d.id, len: Math.abs(a.x - b.x) + Math.abs(a.y - b.y), q: 0 } as Edge;
+      const e = { a, b, di, duct: d.id, len: Math.abs(a.x - b.x) + Math.abs(a.y - b.y), q: 0, z: d.z ?? set.ductElevation, loss: 0 } as Edge;
       E.push(e);
       for (const z of [a, b]) node(z).es.push(e);
     }
@@ -114,6 +126,27 @@ export function calc(p: Project): Calc {
   };
   const later: { n: Node; e: Edge; c: Edge; rc: number; f: string }[] = [];
 
+  const risers: Riser[] = [], bends: Bend[] = [];
+  /* item heights by joint: only items with their own height make a drop or riser */
+  const itemZ: Record<string, number> = {};
+  for (const i of p.items) if (i.type !== 'fan' && i.z !== undefined) itemZ[key(i)] = i.z;
+  const differs = (a: number, b: number) => Math.abs(a - b) > 0.01;
+  /* vertical run plus its elbows; the elbows come off the vertical length */
+  const vertical = (at: Node, z0: number, z1: number, s: Size, cfm: number, duct: string, inDir: XY, outDir: XY | undefined): Riser => {
+    const elbows = outDir ? 2 : 1;
+    let q!: PlanFitting;
+    for (let i = 0; i < elbows; i++)
+      q = s.r ? put('relb', { D: s.w }, `Round elbow, ${s.t}`) : put('belb', { W: s.h!, H: s.w }, `Square elbow (up or down), ${s.t}`);
+    const rc = (s.r ? q.par.R : q.par.T + s.h! / 2) / 12, h = Math.abs(z1 - z0);
+    const r: Riser = { x: at.x, y: at.y, z0, z1, s, duct, label: q.label, inDir, outDir, rc, net: Math.max(0, h - elbows * rc), tight: h < elbows * rc - 0.01 };
+    risers.push(r);
+    return r;
+  };
+  const lossIn = (r: Riser, cfm: number) =>
+    (friction(cfm, r.s.de) * Math.abs(r.z1 - r.z0)) / 100 + (r.outDir ? 2 : 1) * LOSS.elbow * velocityPressure(cfm / r.s.area);
+  /* room the riser elbows need on the level ducts, applied after the takeoffs are placed */
+  const climbs: { c?: Edge; e?: Edge; rc: number }[] = [];
+
   for (const n of Q) {
     const e = n.inn, k = n.kids;
     if (!e) {
@@ -121,13 +154,35 @@ export function calc(p: Project): Calc {
       for (const c of k) {
         if (open[key(n)]) start(c, open[key(n)], 2.5);
         else { c.t0 = 2.5; add('Unit connection, ' + c.s.t); }
+        const z = itemZ[key(n)];
+        if (z !== undefined && differs(z, c.z)) {
+          const r = vertical(n, z, c.z, c.s, c.q, c.duct, dir(c), dir(c));
+          c.loss = lossIn(r, c.q);
+          climbs.push({ c, rc: r.rc });
+        }
       }
       continue;
     }
     const par = n.par!;
-    const turn = par.inn && vert(par.inn) !== vert(e), u = dir(e);
-    n.dp = par.dp + (e.len * friction(e.q, e.s.de)) / 100 + (turn ? (par.kids.length > 1 ? LOSS.branch : LOSS.elbow) * velocityPressure(e.v) : 0);
-    if (n.out) worst = Math.max(worst, n.dp);
+    const turn = par.inn && vert(par.inn) !== vert(e) && !differs(par.inn.z, e.z), u = dir(e);
+    n.dp = par.dp + e.loss + (e.len * friction(e.q, e.s.de)) / 100 + (turn ? (par.kids.length > 1 ? LOSS.branch : LOSS.elbow) * velocityPressure(e.v) : 0);
+    let drop = 0;
+    const dz = n.out ? itemZ[key(n)] : undefined;
+    if (dz !== undefined && differs(dz, e.z)) {
+      const own = k.length ? sizeFor(n.own, set) : e.s;
+      const r = vertical(n, e.z, dz, own, n.own, e.duct, u, undefined);
+      drop = lossIn(r, n.own);
+      if (k.length) add(`Take-off for a drop, ${own.t} (lay out on site)`);
+      else climbs.push({ e, rc: r.rc });
+    }
+    if (n.out) worst = Math.max(worst, n.dp + drop);
+    /* ducts leaving at another height climb or fall here */
+    for (const c of k)
+      if (differs(c.z, e.z)) {
+        const r = vertical(n, e.z, c.z, c.s, c.q, c.duct, u, dir(c));
+        c.loss = lossIn(r, c.q);
+        climbs.push({ c, e: k.length === 1 ? e : undefined, rc: r.rc });
+      }
     if (!k.length) {
       if (!n.out) add('End cap, ' + e.s.t);
       else {
@@ -136,6 +191,7 @@ export function calc(p: Project): Calc {
       }
       continue;
     }
+    if (k.length === 1 && differs(k[0].z, e.z)) { start(k[0], e.s, 0); continue; }
     if (k.length === 1 && vert(k[0]) !== vert(e)) {
       const c = k[0];
       const q = e.s.r ? put('relb', { D: e.s.w }, `Round elbow, ${e.s.t}`) : put('belb', { W: e.s.w, H: e.s.h! }, `Square elbow, ${e.s.t}`);
@@ -163,6 +219,10 @@ export function calc(p: Project): Calc {
     }
   }
 
+  for (const { c, e, rc } of climbs) {
+    if (c) { c.t0 += rc; c.tr.forEach((t) => (t.at += rc)); }
+    if (e && !e.te) e.t1 = Math.max(e.t1, rc);
+  }
   for (const e of E) {
     const u = dir(e), sum = e.t0 + e.t1, g = Math.min(1, (e.len * 0.98) / (sum || 1));
     e.g = g; e.tight = sum > e.len + 0.01; e.net = Math.max(0, e.len - sum);
@@ -183,6 +243,7 @@ export function calc(p: Project): Calc {
     if (r1 < rc - 1e-6)
       for (const [q, d] of [[n, { x: -u.x, y: -u.y }], [n, v]] as const) shapes.push({ f, p: quad(q, d, 0, r1, e.s.w, e.s.w) });
     shapes.push({ f, p: [...arc(r1 + w), ...arc(Math.max(0, r1 - w), 1)] });
+    bends.push({ n: { x: n.x, y: n.y }, inDir: u, outDir: v, r: r1, s: e.s, z: e.z, f, duct: e.duct });
   }
-  return { E, N, counts, F, shapes, loop, worst };
+  return { E, N, counts, F, shapes, loop, worst, risers, bends };
 }

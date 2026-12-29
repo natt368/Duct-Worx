@@ -20,6 +20,7 @@ interface State {
   future: Project[];
   sel: Selection;
   tool: Tool;
+  mode: '2d' | '3d';
   focus: { x: number; y: number; n: number } | null;
   current: Current;
   draft: Draft;
@@ -33,7 +34,7 @@ interface State {
 }
 
 export const useStore = create<State>((set, get) => ({
-  project: null, base: null, past: [], future: [], sel: null, tool: 'select', focus: null, current: null,
+  project: null, base: null, past: [], future: [], sel: null, tool: 'select', mode: '2d', focus: null, current: null,
   draft: { type: 's2r', name: '', qty: 1, par: std('s2r', { W: 20, H: 14, D: 14 }) },
   status: saver.status,
   load: (p) => set({ project: p, base: p, past: [], future: [], sel: null, tool: 'select', current: null, focus: null }),

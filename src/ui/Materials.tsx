@@ -53,7 +53,7 @@ export function Materials() {
         <p>{sum.heat}</p>
         <h2>What the numbers assume</h2>
         <p>Duct sizes use the standard friction formula for galvanized steel at sea level, then go up to the next stock size. Pressure covers duct, elbows and tees only. Losses for turns are estimates. Add grilles, filters, louvre and hood from their data sheets.</p>
-        <p>Straight duct is measured flat on the plan with fittings taken off, so add drops and risers. Weights leave out seams on straight duct, flanges, hangers and waste.</p>
+        <p>Straight duct is measured from the plan with fittings taken off. Drops and risers are added from the heights you set. Weights leave out seams on straight duct, flanges, hangers and waste.</p>
         <p>Patterns are to finished inside size and ignore metal thickness and bend allowance.</p>
       </section>
     </div>

@@ -1,7 +1,7 @@
 /* The 2D drawing. Coordinates are feet; `view` says which part of the building is on screen. */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { calc, ductEnds, key, type Calc, type XY } from '../core/calc';
-import { DEFAULT_CFM, addDucts, dragEnd, exactEnd, inBuilding, move, onWall, quant, route, snapPoint, type Ref } from '../core/edit';
+import { DEFAULT_CFM, addDucts, dragEnd, exactEnd, inBuilding, move, onWall, quant, resizeRoom, route, snapPoint, type Ref } from '../core/edit';
 import { feet, parseFeet, whole } from '../core/format';
 import { newId, type Project } from '../core/types';
 import { useStore } from '../state/store';
@@ -13,6 +13,7 @@ type Drag =
   | { t: 'pan'; sx: number; sy: number; view: View }
   | { t: 'move'; ref: Ref; at: XY; from: Project; moved: boolean }
   | { t: 'end'; id: string; end: 0 | 1; from: Project }
+  | { t: 'corner'; id: string; corner: number; from: Project }
   | { t: 'draw'; sx: number; sy: number; second: boolean }
   | { t: 'pinch' };
 
@@ -116,6 +117,7 @@ export function Plan() {
     svg.current!.setPointerCapture(e.pointerId);
     pointers.current.set(e.pointerId, q);
     (document.activeElement as HTMLElement | null)?.blur?.();
+    box.current?.focus({ preventScroll: true });
     if (pointers.current.size === 2) { if (drag.current?.t === 'move' || drag.current?.t === 'end') useStore.getState().cancel(); drag.current = { t: 'pinch' }; cancelDraw(); return; }
     if (e.button === 1) { drag.current = { t: 'pan', sx: q.x, sy: q.y, view: v }; return; }
     if (e.button) return;
@@ -146,6 +148,8 @@ export function Plan() {
     if (f) { useStore.setState({ sel: { kind: 'fitting', id: f } }); return; }
     const end = t.getAttribute('data-h');
     if (end != null && sel?.kind === 'duct') { drag.current = { t: 'end', id: sel.id, end: +end as 0 | 1, from: project }; return; }
+    const corner = t.getAttribute('data-c');
+    if (corner != null && sel?.kind === 'room') { drag.current = { t: 'corner', id: sel.id, corner: +corner, from: project }; return; }
     const hit = t.closest('[data-k]');
     if (!hit) { useStore.setState({ sel: null }); drag.current = { t: 'pan', sx: q.x, sy: q.y, view: v }; return; }
     const ref = { kind: hit.getAttribute('data-k') as Ref['kind'], id: hit.getAttribute('data-id')! };
@@ -177,6 +181,7 @@ export function Plan() {
       d.moved = true;
       st.preview(move(d.from, d.ref, dx, dy, reach));
     } else if (d.t === 'end') st.preview(dragEnd(d.from, d.id, d.end, w, reach));
+    else if (d.t === 'corner') st.preview(resizeRoom(d.from, d.id, d.corner, w, reach));
   };
 
   const up = (e: React.PointerEvent) => {
@@ -185,7 +190,7 @@ export function Plan() {
     if (d?.t === 'pinch') { if (!pointers.current.size) drag.current = null; return; }
     drag.current = null;
     if (!d) return;
-    if ((d.t === 'move' && d.moved) || d.t === 'end') useStore.getState().commit();
+    if ((d.t === 'move' && d.moved) || d.t === 'end' || d.t === 'corner') useStore.getState().commit();
     if (d.t === 'draw' && draw) {
       const q = screen(e);
       if (d.second || Math.hypot(q.x - d.sx, q.y - d.sy) > 8) {
@@ -199,7 +204,7 @@ export function Plan() {
   const vb = `${v.x - size.w / 2 / k} ${v.y - size.h / 2 / k} ${size.w / k || 1} ${size.h / k || 1}`;
 
   return (
-    <div className="plan" ref={box}>
+    <div className="plan" ref={box} tabIndex={0} aria-label="Drawing">
       <svg
         ref={svg} viewBox={vb} role="img" aria-label="Floor plan with ductwork" data-testid="plan"
         data-view={`${v.x},${v.y},${v.k}`}
@@ -269,6 +274,12 @@ function Drawing({ project: P, c, k, isSel }: { project: Project; c: Calc; k: nu
       {c.shapes.map((q, i) => (
         <path key={i} data-f={q.f} d={pth(q.p)} fill={q.f && sel?.kind === 'fitting' && sel.id === q.f ? 'var(--duct)' : 'var(--fit)'} stroke="var(--duct)" strokeWidth={lw} style={q.f ? { cursor: 'pointer' } : undefined} />
       ))}
+      {c.risers.map((v, i) => (
+        <g key={'r' + i} pointerEvents="none">
+          <circle cx={v.x} cy={v.y} r={Math.max(v.s.w / 24, 6 / k)} fill="none" stroke="var(--ink)" strokeWidth={1.5 / k} />
+          <Label x={v.x} y={v.y - Math.max(v.s.w / 24, 6 / k) - 3 / k} fs={fs} k={k}>{(v.z1 > v.z0 ? 'Up ' : 'Down ') + feet(Math.abs(v.z1 - v.z0))}</Label>
+        </g>
+      ))}
       {P.items.map((o) => {
         const h = isSel('item', o.id), off = o.type === 'out' && !c.N[key(o)]?.hit;
         const z = Math.max(o.type === 'unit' ? 5 : 2, (o.type === 'unit' ? 34 : 18) / k), col = o.type === 'fan' || off ? 'var(--fan)' : 'var(--duct)', q = z * 0.35;
@@ -308,6 +319,9 @@ function Drawing({ project: P, c, k, isSel }: { project: Project; c: Calc; k: nu
           </g>
         );
       })}
+      {P.rooms.filter((r) => isSel('room', r.id)).flatMap((r) => [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]].map(([x, y], i) => (
+        <rect key={r.id + i} data-c={i} x={x - 7 / k} y={y - 7 / k} width={14 / k} height={14 / k} fill="var(--sheet)" stroke="var(--ink)" strokeWidth={2.5 / k} />
+      )))}
       {selDuct && ductEnds(selDuct).map((p, i) => <circle key={i} data-h={i} cx={p.x} cy={p.y} r={9 / k} fill="var(--sheet)" stroke="var(--ink)" strokeWidth={3 / k} />)}
     </>
   );
