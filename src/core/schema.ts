@@ -1,7 +1,7 @@
 /* The project file: checking, upgrading old versions, and reading prototype files. */
 import { z } from 'zod';
 import { TY } from './fittings';
-import { newId, type Project, type Settings } from './types';
+import { ROOM_USES, newId, type Project, type Settings } from './types';
 
 export const DEFAULTS: Settings = {
   length: 94, width: 50, wallHeight: 16, shape: 'rect', maxDuctHeight: 14, friction: 0.05, maxVelocity: 1200,
@@ -20,10 +20,11 @@ const id = z.string().min(1).max(100);
 const coord = num.min(-10000).max(10000);
 const shape = z.enum(['round', 'rect']);
 const params = z.record(z.string(), num);
+const height = num.min(0).max(60).optional();
 
 const projectSchema = z.object({
   app: z.literal('DUCT WORX'),
-  version: z.literal(1),
+  version: z.literal(2),
   id,
   name: text,
   customer: text.default(''),
@@ -35,27 +36,31 @@ const projectSchema = z.object({
     ductElevation: limited('ductElevation'), gauge: z.number().refine((g) => GAUGES.includes(g)).default(24),
     seam: limited('seam'), end: limited('end'), outsideTemp: limited('outsideTemp'), supplyTemp: limited('supplyTemp'), snap: limited('snap'),
   }),
-  rooms: z.array(z.object({ id, name: text, x: coord, y: coord, w: num.positive().max(10000), h: num.positive().max(10000) })).max(2000),
+  rooms: z.array(z.object({ id, name: text, x: coord, y: coord, w: num.positive().max(10000), h: num.positive().max(10000),
+    ceiling: num.min(1).max(60).optional(), use: z.enum(ROOM_USES).optional(), cfm: num.min(0).max(1e7).optional(), ach: num.min(0).max(1000).optional() })).max(2000),
   openings: z.array(z.object({ id, name: text, x: coord, y: coord, width: num.positive().max(1000), vertical: z.boolean() })).max(2000).default([]),
-  ducts: z.array(z.object({ id, x1: coord, y1: coord, x2: coord, y2: coord, size: text.optional(), shape: shape.optional() })
+  ducts: z.array(z.object({ id, x1: coord, y1: coord, x2: coord, y2: coord, size: text.optional(), shape: shape.optional(), z: height })
     .refine((d) => d.x1 === d.x2 || d.y1 === d.y2, 'A duct must run straight across or straight down.')).max(5000),
-  items: z.array(z.object({ id, type: z.enum(['unit', 'out', 'fan']), x: coord, y: coord, cfm: num.min(0).max(1e7), name: text, open: text.optional() })).max(5000),
+  items: z.array(z.object({ id, type: z.enum(['unit', 'out', 'fan']), x: coord, y: coord, cfm: num.min(0).max(1e7), name: text, open: text.optional(), z: height })).max(5000),
   fittingOverrides: z.record(z.string(), params).default({}),
   extraFittings: z.array(z.object({ id, type: z.string().refine((t) => Object.hasOwn(TY, t)), name: text, qty: num.int().min(1).max(999), par: params })).max(2000).default([]),
   background: z.null().default(null),
 });
 
+/* One entry per old version: turns version n into version n+1. */
+const MIGRATIONS: Record<number, (old: Record<string, unknown>) => Record<string, unknown>> = {
+  /* version 2 added heights and room settings, all optional */
+  1: (old) => ({ ...old, version: 2 }),
+};
+const CURRENT = 2;
+
 export function newProject(name: string, patch: Partial<Settings> = {}, customer = '', now = new Date().toISOString()): Project {
   return {
-    app: 'DUCT WORX', version: 1, id: newId(), name, customer, created: now, modified: now,
+    app: 'DUCT WORX', version: CURRENT, id: newId(), name, customer, created: now, modified: now,
     settings: { ...DEFAULTS, ...patch },
     rooms: [], openings: [], ducts: [], items: [], fittingOverrides: {}, extraFittings: [], background: null,
   };
 }
-
-/* One entry per old version: turns version n into version n+1. Empty while there is only version 1. */
-const MIGRATIONS: Record<number, (old: Record<string, unknown>) => Record<string, unknown>> = {};
-const CURRENT = 1;
 
 type Loose = Record<string, any>;
 function fromPrototype(p: Loose, name: string): Project {

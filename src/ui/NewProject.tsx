@@ -4,7 +4,9 @@ import type { Shape } from '../core/types';
 import { saver, useStore } from '../state/store';
 import { folderSupported, pickFolder } from './files';
 import { importText } from '../storage/library';
+import { Screen } from './Header';
 import { go } from './Home';
+import { SHAPES } from './Settings';
 
 export function NewProject() {
   const { status } = useStore();
@@ -25,16 +27,16 @@ export function NewProject() {
     <label className="field">{label}<input type="number" required step="any" min={LIMITS[k][0]} max={LIMITS[k][1]} value={size[k]} onChange={(e) => setSize({ ...size, [k]: e.target.value })} /></label>
   );
   return (
-    <div className="home">
-      <header><h1>DUCT WORX</h1><a href="#/">‹ Projects</a></header>
-      <h2>New project</h2>
+    <Screen>
+      <h1>New project</h1>
       {error && <p className="banner" role="alert">{error}</p>}
       <form className="new" onSubmit={create}>
         <label className="field">Project name<input required autoFocus maxLength={60} pattern=".*\S.*" value={name} onChange={(e) => setName(e.target.value)} /></label>
         <label className="field">Customer or site (optional)<input maxLength={100} value={customer} onChange={(e) => setCustomer(e.target.value)} /></label>
-        <div className="three">{dim('length', 'Building length, ft')}{dim('width', 'Width, ft')}{dim('wallHeight', 'Wall height, ft')}</div>
-        <label className="field">Duct
-          <select value={shape} onChange={(e) => setShape(e.target.value as Shape)}><option value="rect">Rectangular</option><option value="round">Round</option></select>
+        <h3>Building</h3>
+        <div className="three">{dim('length', 'Length, ft')}{dim('width', 'Width, ft')}{dim('wallHeight', 'Wall height, ft')}</div>
+        <label className="field">Duct shape
+          <select value={shape} onChange={(e) => setShape(e.target.value as Shape)}>{SHAPES.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select>
         </label>
         <p>
           <b>Saves to: </b>
@@ -42,8 +44,9 @@ export function NewProject() {
           {folderSupported() && !status.folderName && <> <button type="button" onClick={() => pickFolder().then((f) => f && saver.connect(f)).catch((x) => setError(x.message))}>Choose a folder</button></>}
           {status.needsReconnect && <> <button type="button" onClick={() => void saver.reconnect()}>Reconnect folder</button></>}
         </p>
+        <p className="mut">You can change all of this later under Settings.</p>
         <button className="go" type="submit">Create project</button>
       </form>
-    </div>
+    </Screen>
   );
 }

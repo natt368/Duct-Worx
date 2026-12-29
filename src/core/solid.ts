@@ -1,0 +1,111 @@
+/* The job as 3D triangles. Feet; x and y as on the plan, z is height above the floor. */
+import type { Calc, Edge, XY } from './calc';
+import { parseSize, type Size } from './sizing';
+import type { Project } from './types';
+
+export type V3 = [number, number, number];
+export type Look = 'duct' | 'fit' | 'bad';
+export interface Part {
+  kind: 'duct' | 'fitting';
+  /** duct id, or fitting name */
+  id: string;
+  look: Look;
+  positions: number[];
+  index: number[];
+}
+/** One cross-section along a run: centre, the across and up directions, and the duct size there. */
+interface Station { p: V3; right: V3; up: V3; s: Size }
+
+const add = (a: V3, b: V3, k = 1): V3 => [a[0] + b[0] * k, a[1] + b[1] * k, a[2] + b[2] * k];
+const cross = (a: V3, b: V3): V3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const UP: V3 = [0, 0, 1];
+const flatDir = (d: XY): V3 => [d.x, d.y, 0];
+const PER_SIDE = 8;
+
+/** 32 points round a section; rectangle corners land exactly. */
+function ring(s: Size): [number, number][] {
+  if (s.r) return Array.from({ length: 4 * PER_SIDE }, (_, i) => {
+    const a = Math.PI / 4 + (i * Math.PI) / (2 * PER_SIDE);
+    return [(Math.cos(a) * s.w) / 24, (Math.sin(a) * s.w) / 24];
+  });
+  const w = s.w / 24, h = s.h! / 24, c: [number, number][] = [[w, h], [-w, h], [-w, -h], [w, -h]];
+  return c.flatMap((a, i) => {
+    const b = c[(i + 1) % 4];
+    return Array.from({ length: PER_SIDE }, (_, j): [number, number] => [a[0] + ((b[0] - a[0]) * j) / PER_SIDE, a[1] + ((b[1] - a[1]) * j) / PER_SIDE]);
+  });
+}
+
+export function sweep(stations: Station[]): { positions: number[]; index: number[] } {
+  const positions: number[] = [], index: number[] = [], n = 4 * PER_SIDE;
+  for (const t of stations) for (const [a, b] of ring(t.s)) positions.push(...add(add(t.p, t.right, a), t.up, b));
+  for (let i = 0; i < stations.length - 1; i++)
+    for (let j = 0; j < n; j++) {
+      const a = i * n + j, b = i * n + ((j + 1) % n);
+      index.push(a, b, b + n, a, b + n, a + n);
+    }
+  return { positions, index };
+}
+
+const straight = (a: V3, b: V3, right: V3, up: V3, s: Size, s2 = s): Station[] => [{ p: a, right, up, s }, { p: b, right, up, s: s2 }];
+
+/** Quarter turn of radius r: starts heading `from`, ends heading `to`, both unit and square to each other. */
+function arc(start: V3, from: V3, to: V3, r: number, across: V3, s: Size): Station[] {
+  const centre = add(start, to, r);
+  return Array.from({ length: 9 }, (_, i) => {
+    const a = (i * Math.PI) / 16;
+    const heading = add([from[0] * Math.cos(a), from[1] * Math.cos(a), from[2] * Math.cos(a)], to, Math.sin(a));
+    return { p: add(add(centre, to, -r * Math.cos(a)), from, r * Math.sin(a)), right: across, up: cross(across, heading), s };
+  });
+}
+
+export function solids(p: Project, c: Calc): Part[] {
+  const out: Part[] = [];
+  const put = (kind: Part['kind'], id: string, look: Look, st: Station[]) => out.push({ kind, id, look, ...sweep(st) });
+  const dirOf = (e: Edge): XY => ({ x: Math.sign(e.end.x - e.from.x), y: Math.sign(e.end.y - e.from.y) });
+  const sizes: Record<string, Size> = {};
+  for (const e of c.E) sizes[e.s.w] ??= e.s;
+
+  for (const e of c.E) {
+    const d = dirOf(e), t = flatDir(d), right = cross(t, UP);
+    const at = (ft: number): V3 => [e.from.x + d.x * ft, e.from.y + d.y * ft, e.z];
+    const s0 = e.t0 * e.g, s1 = e.len - e.t1 * e.g;
+    if (s1 - s0 > 0.01) put('duct', e.duct, !e.used || !e.q ? 'bad' : 'duct', straight(at(s0), at(s1), right, UP, e.s));
+    /* transitions and takeoffs carried on this run: from the upstream size to the downstream one */
+    const upstream = (w: number): Size => {
+      if (w === e.s.w) return e.s;
+      const n = c.N[e.from.x + ',' + e.from.y], u = n?.inn?.s;
+      return u && u.w === w ? u : (parseSize(p.items.find((i) => i.x === e.from.x && i.y === e.from.y)?.open ?? '') ?? sizes[w] ?? e.s);
+    };
+    for (const tr of e.tr) put('fitting', tr.f, 'fit', straight(at(tr.at * e.g), at((tr.at + tr.L) * e.g), right, UP, upstream(tr.a), e.s));
+    if (e.te) {
+      const end = parseSize(p.items.find((i) => i.x === e.end.x && i.y === e.end.y)?.open ?? '') ?? e.s;
+      put('fitting', e.te.f, 'fit', straight(at(e.len - e.te.L * e.g), at(e.len), right, UP, e.s, end));
+    }
+  }
+  for (const b of c.bends) {
+    const from = flatDir(b.inDir), to = flatDir(b.outDir);
+    const start: V3 = [b.n.x - b.inDir.x * b.r, b.n.y - b.inDir.y * b.r, b.z];
+    /* "across" is level and square to the heading all the way round the turn */
+    const st = Array.from({ length: 9 }, (_, i) => {
+      const a = (i * Math.PI) / 16;
+      const heading: V3 = [from[0] * Math.cos(a) + to[0] * Math.sin(a), from[1] * Math.cos(a) + to[1] * Math.sin(a), 0];
+      const centre = add(start, to, b.r);
+      return { p: add(add(centre, to, -b.r * Math.cos(a)), from, b.r * Math.sin(a)), right: cross(heading, UP), up: UP, s: b.s };
+    });
+    put('fitting', b.f, 'fit', st);
+  }
+  for (const v of c.risers) {
+    const h = v.z1 - v.z0, up: V3 = [0, 0, Math.sign(h)], rc = Math.min(v.rc, Math.abs(h) / (v.outDir ? 2 : 1));
+    const inT = flatDir(v.inDir), inAcross = cross(inT, UP);
+    const low = arc([v.x - v.inDir.x * rc, v.y - v.inDir.y * rc, v.z0], inT, up, rc, inAcross, v.s);
+    put('fitting', v.label, 'fit', low);
+    const bottom = low[low.length - 1];
+    if (v.outDir) {
+      const outT = flatDir(v.outDir), outAcross = cross(outT, UP);
+      const high = arc([v.x, v.y, v.z1 - up[2] * rc], up, outT, rc, outAcross, v.s);
+      put('duct', v.duct, 'duct', [bottom, high[0]]);
+      put('fitting', v.label, 'fit', high);
+    } else put('duct', v.duct, 'duct', [bottom, { ...bottom, p: [v.x, v.y, v.z1] }]);
+  }
+  return out;
+}

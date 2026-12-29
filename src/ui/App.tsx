@@ -3,6 +3,7 @@ import { readProject } from '../core/schema';
 import { getRecord } from '../storage/db';
 import { openFromFolder } from '../storage/library';
 import { saver, useStore } from '../state/store';
+import { Screen } from './Header';
 import { Help } from './Help';
 import { Home } from './Home';
 import { NewProject } from './NewProject';
@@ -37,9 +38,9 @@ export function App() {
     return () => { removeEventListener('hashchange', change); document.removeEventListener('visibilitychange', flush); removeEventListener('beforeunload', warn); };
   }, []);
   const [page, id, view] = route;
-  if (!ready) return <p className="home">Opening…</p>;
+  if (!ready) return <Screen><p>Opening…</p></Screen>;
   if (page === 'new') return <NewProject />;
-  if (page === 'help') return <div className="home"><header><h1>DUCT WORX</h1><a href="#/">‹ Projects</a></header><Help /></div>;
+  if (page === 'help') return <Screen onHelp><Help /></Screen>;
   if (page === 'p' && id) return <Project key={id} id={id} view={view || 'plan'} />;
   return <Home />;
 }
@@ -81,16 +82,21 @@ function Project({ id, view }: { id: string; view: string }) {
   }, [id, anyway]);
 
   if (state === 'open') return <Workspace view={view} />;
-  if (state === 'loading') return <p className="home">Opening…</p>;
+  if (state === 'loading') return <Screen><p>Opening…</p></Screen>;
   return (
-    <div className="home">
-      <header><h1>DUCT WORX</h1><a href="#/">‹ Projects</a></header>
+    <Screen>
+      <h1>{state === 'busy' ? 'Already open' : 'This project did not open'}</h1>
       {state === 'busy' ? (
         <>
           <p className="banner" role="alert">This project is already open in another tab. Changing it in two places can lose work.</p>
-          <button onClick={() => { setState('loading'); setAnyway(true); }}>Open here anyway</button>
+          <p className="row"><a className="button go" href="#/">Back to projects</a><button onClick={() => { setState('loading'); setAnyway(true); }}>Open here anyway</button></p>
         </>
-      ) : <p className="banner" role="alert">{state.error}</p>}
-    </div>
+      ) : (
+        <>
+          <p className="banner" role="alert">{state.error}</p>
+          <p><a className="button go" href="#/">Back to projects</a></p>
+        </>
+      )}
+    </Screen>
   );
 }

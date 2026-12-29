@@ -140,8 +140,173 @@ test('example shop: drag, undo, fittings, materials', async ({ page }) => {
   await page.getByRole('navigation', { name: 'Views' }).getByRole('link', { name: 'Materials' }).click();
   await expect(page.getByRole('cell', { name: /Sheet metal total/ })).toBeVisible();
   await page.screenshot({ path: 'test-results/materials.png' });
-  const all = await download(page, () => page.getByRole('button', { name: 'All fitting patterns (DXF)' }).click());
+  const all = await download(page, async () => { await page.getByRole('button', { name: /^Export/ }).click(); await page.getByRole('button', { name: 'All fitting patterns (DXF)' }).click(); });
   expect(all.name).toMatch(/\.zip$/);
   await page.goto('./');
   await page.screenshot({ path: 'test-results/home.png' });
 });
+
+test('3D view: same job, same selection, edits show in both', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Try the example shop' }).click();
+  await expect(page.getByText('4,000 CFM makeup air')).toBeVisible();
+  await page.getByRole('button', { name: '3D', exact: true }).click();
+  const canvas = page.getByTestId('view3d').locator('canvas');
+  await expect(canvas).toBeVisible();
+  await page.waitForTimeout(800);
+  await page.screenshot({ path: 'test-results/3d-corner.png' });
+  await page.getByRole('button', { name: 'Top', exact: true }).click();
+  await page.waitForTimeout(400);
+  await page.screenshot({ path: 'test-results/3d-top.png' });
+  /* from above, the middle of the building's long main sits left of centre: click along it until it is picked */
+  const box = (await canvas.boundingBox())!;
+  const panel = page.locator('aside');
+  for (let dy = -0.25; dy <= 0 && !(await panel.getByRole('heading', { name: 'Duct', exact: true }).isVisible()); dy += 0.012)
+    await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * (0.5 + dy));
+  await expect(panel.getByRole('heading', { name: 'Duct', exact: true })).toBeVisible();
+  await panel.getByLabel('Height to duct centre, ft').fill('10');
+  await panel.getByLabel('Height to duct centre, ft').press('Enter');
+  await page.getByRole('button', { name: '2D', exact: true }).click();
+  await expect(panel.getByLabel('Height to duct centre, ft')).toHaveValue('10');
+  await expect(page.getByTestId('plan').getByText(/^(Up|Down) /).first()).toBeAttached();
+  expect(errors).toEqual([]);
+});
+
+const example = async (page: Page) => {
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Try the example shop' }).click();
+  await expect(page.getByText('4,000 CFM makeup air')).toBeVisible();
+};
+const button = (page: Page, name: string) => page.getByRole('button', { name, exact: true });
+/** Changes page and waits until the new one is drawn. */
+const tab = async (page: Page, name: string) => {
+  const link = page.getByRole('navigation', { name: 'Views' }).getByRole('link', { name });
+  await link.click();
+  await expect(link).toHaveAttribute('aria-current', 'page');
+};
+/** Nothing sits on top of the middle of the button. */
+const reachable = (page: Page, name: string) => button(page, name).evaluate((el) => {
+  const r = el.getBoundingClientRect(), x = r.x + r.width / 2, y = r.y + r.height / 2;
+  return x > 0 && x < innerWidth && y > 0 && y < innerHeight && el.contains(document.elementFromPoint(x, y));
+});
+
+test('Settings and Help are in the same spot on every page, and Settings holds every job setting', async ({ page }) => {
+  await page.goto('./');
+  const help = page.getByRole('link', { name: 'Help' });
+  const lettered = () => page.evaluate(async () => { await document.fonts.ready; });
+  await lettered();
+  const spot = await help.boundingBox();
+  for (const where of ['#/new', '#/help', '#/p/missing']) {
+    await page.goto('./' + where);
+    await lettered();
+    expect(await help.boundingBox()).toEqual(spot);
+  }
+  await example(page);
+  await expect(button(page, 'Settings')).toHaveAttribute('aria-expanded', 'true');
+  const settings = await button(page, 'Settings').boundingBox(), panel = page.locator('aside'), at0 = await panel.boundingBox();
+  for (const name of ['Fittings', 'Materials']) {
+    await tab(page, name);
+    expect(await button(page, 'Settings').boundingBox()).toEqual(settings);
+    expect(await help.boundingBox()).toEqual(spot);
+    if (!(await panel.isVisible())) await button(page, 'Settings').click();
+    expect(await panel.boundingBox()).toEqual(at0);
+    for (const label of ['Customer or site', 'Length, ft', 'Duct shape', 'Fastest air, ft/min', 'Gauge, galvanized', 'Seam, each edge, in', 'End allowance, in', 'Coldest outside, °C', 'Snap to'])
+      await expect(panel.getByLabel(label)).toBeVisible();
+  }
+  await panel.getByLabel('Gauge, galvanized').selectOption('22');
+  await expect(page.getByRole('cell', { name: 'Sheet metal total, 22 ga' })).toBeVisible();
+});
+
+test('leaving the plan and coming back keeps your place, in 2D and 3D', async ({ page }) => {
+  await example(page);
+  const plan = page.getByTestId('plan');
+  await button(page, 'Zoom in').click();
+  const before = await plan.getAttribute('data-view');
+  await tab(page, 'Materials');
+  await tab(page, 'Plan');
+  await expect(plan).toHaveAttribute('data-view', before!);
+
+  await button(page, '3D').click();
+  const canvas = page.locator('.view3d canvas');
+  await expect(canvas).toBeVisible();
+  await button(page, 'Side').click();
+  await button(page, 'Zoom in').click();
+  await page.waitForTimeout(400);
+  /* the labels move with the camera, so their places say exactly where it is */
+  const camera = () => page.locator('.tags span:visible').evaluateAll((l) => l.map((e) => e.textContent + (e as HTMLElement).style.transform).join());
+  const seen = await camera();
+  expect(seen).toContain('translate');
+  await tab(page, 'Fittings');
+  await tab(page, 'Plan');
+  await expect(canvas).toBeVisible();
+  await expect.poll(camera).toBe(seen);
+  await button(page, '2D').click();
+  await expect(plan).toHaveAttribute('data-view', before!);
+
+  /* Tab switches both ways while the drawing has focus */
+  await page.locator('.plan').focus();
+  await page.keyboard.press('Tab');
+  await expect(canvas).toBeVisible();
+  await page.keyboard.press('Tab');
+  await expect(plan).toBeVisible();
+});
+
+test('3D: a duct inside a see-through room can be picked, and labels do not overlap', async ({ page }) => {
+  await example(page);
+  await button(page, '3D').click();
+  const panel = page.locator('aside'), tags = page.locator('.tags span:visible');
+  await expect(tags.filter({ hasText: 'Office' })).toBeVisible();
+  for (const from of ['Corner', 'Top', 'Front', 'Side']) {
+    await button(page, from).click();
+    await page.waitForTimeout(300);
+    const boxes = await tags.evaluateAll((l) => l.map((e) => e.getBoundingClientRect()).map((r) => [r.left, r.top, r.right, r.bottom]));
+    expect(boxes.length).toBeGreaterThan(4);
+    boxes.forEach((a, i) => boxes.slice(i + 1).forEach((b) => expect(a[0] < b[2] && b[0] < a[2] && a[1] < b[3] - 1 && b[1] < a[3] - 1).toBe(false)));
+  }
+  await button(page, 'Top').click();
+  await page.waitForTimeout(300);
+  /* the last run ends inside the office: its label stands over the duct, and the duct carries on below it */
+  const office = (await tags.filter({ hasText: 'Office' }).boundingBox())!, fans = (await tags.filter({ hasText: 'Wash bay 2,200 CFM' }).boundingBox())!;
+  await page.mouse.click(office.x + office.width / 2, fans.y - 10);
+  await expect(panel.getByRole('heading', { name: 'Room', exact: true })).toBeVisible();
+  let found = false;
+  for (let dx = 0; dx < 80 && !found; dx += 4) {
+    await page.mouse.click(office.x + office.width / 2 + dx, office.y - 24);
+    found = await panel.getByRole('heading', { name: 'Duct', exact: true }).isVisible();
+  }
+  expect(found).toBe(true);
+});
+
+test('3D that cannot run says so and leaves the rest working', async ({ page }) => {
+  await page.addInitScript(() => {
+    const real = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (this: HTMLCanvasElement, type: string, ...rest: unknown[]) {
+      return /webgl/.test(type) ? null : (real as any).call(this, type, ...rest);
+    } as typeof real;
+  });
+  await example(page);
+  await button(page, '3D').click();
+  await expect(page.getByRole('alert')).toContainText('3D view cannot be shown');
+  await button(page, 'Back to 2D').click();
+  await expect(page.getByTestId('plan')).toBeVisible();
+});
+
+for (const [name, viewport] of [['tablet', { width: 834, height: 1112 }], ['phone', { width: 390, height: 844 }]] as const)
+  test(`${name}: every control can be reached`, async ({ page }) => {
+    await page.setViewportSize(viewport);
+    await example(page);
+    const top = ['Save', 'Export', 'Settings', '2D', '3D', 'Fit'];
+    for (const b of top) expect(await reachable(page, b), b).toBe(true);
+    await button(page, 'Export').click();
+    for (const b of ['Project file (.ductworx)', 'Job drawings (PDF)', 'All fitting patterns (DXF)']) expect(await reachable(page, b), b).toBe(true);
+    await page.keyboard.press('Escape');
+    await expect(button(page, 'Job drawings (PDF)')).toBeHidden();
+    await button(page, '3D').click();
+    for (const b of ['Corner', 'Top', 'Front', 'Side', 'Fit', 'Walls', 'Airflow']) expect(await reachable(page, b), b).toBe(true);
+    await button(page, 'Settings').click();
+    for (const b of ['Corner', 'Top', 'Front', 'Side', 'Fit', 'Close panel']) expect(await reachable(page, b), b).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  });

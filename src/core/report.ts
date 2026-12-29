@@ -2,7 +2,7 @@ import { calc, key, type Calc } from './calc';
 import { TY, make, type Fitting } from './fittings';
 import { whole } from './format';
 import { heatBtuh, parseSize } from './sizing';
-import { ITEM_NAME, WEIGHT_PER_FT2, type Params, type Project } from './types';
+import { ITEM_NAME, WEIGHT_PER_FT2, type Params, type Project, type Room } from './types';
 
 export interface JobFitting { type: string; label: string; qty: number; par: Params; b?: Fitting; err?: string }
 
@@ -27,6 +27,11 @@ export function materials(p: Project, c: Calc): MatRow[] {
     b.l += e.net;
     b.n += Math.ceil(e.net / 5 - 0.01);
   });
+  c.risers.forEach((v) => {
+    const b = (by[v.s.t] ??= { l: 0, n: 0, d: v.s.de, c: v.s.r ? (Math.PI * v.s.w) / 12 : (v.s.w + v.s.h!) / 6 });
+    b.l += v.net;
+    b.n += Math.ceil(v.net / 5 - 0.01);
+  });
   const wt = (x: number) => { tot += x * lb; return whole(x * lb) + ' lb'; };
   const rows: MatRow[] = [
     ...Object.entries(by).sort((a, b) => b[1].d - a[1].d).map(([t, b]): MatRow => [t + ' duct', `${+b.l.toFixed(1)} ft (${b.n} × 5 ft joints)`, wt(b.l * b.c)]),
@@ -38,7 +43,35 @@ export function materials(p: Project, c: Calc): MatRow[] {
   return rows;
 }
 
-export type Target = { kind: 'duct' | 'item'; id: string };
+export type Target = { kind: 'duct' | 'item' | 'room'; id: string };
+
+export interface RoomAir { area: number; ceiling: number; volume: number; target: number; supplied: number; short: boolean }
+/** An outlet belongs to the first room it sits in. */
+export function roomAir(p: Project, c: Calc, room: Room): RoomAir {
+  const inside = (i: { x: number; y: number }, r: Room) => i.x >= r.x && i.x <= r.x + r.w && i.y >= r.y && i.y <= r.y + r.h;
+  const area = room.w * room.h, ceiling = room.ceiling ?? p.settings.wallHeight, volume = area * ceiling;
+  const target = Math.round(room.ach ? (volume * room.ach) / 60 : (room.cfm ?? 0));
+  const supplied = p.items.filter((i) => i.type === 'out' && c.N[key(i)]?.hit && p.rooms.find((r) => inside(i, r)) === room).reduce((a, i) => a + i.cfm, 0);
+  return { area, ceiling, volume, target, supplied, short: target > 0 && supplied < target };
+}
+
+/** Outline in 3D of a level section of duct: [x0,x1,y0,y1,z0,z1] in feet. */
+const solidBox = (e: Calc['E'][number]): number[] => {
+  const xs = e.poly.map((q) => q.x), ys = e.poly.map((q) => q.y), h = (e.s.h ?? e.s.w) / 24;
+  return [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys), e.z - h, e.z + h];
+};
+/** Pairs of level ducts that pass through each other without being joined. */
+export function clashes(c: Calc): [string, string][] {
+  const out: [string, string][] = [], boxes = c.E.map(solidBox);
+  const joints = c.E.map((e) => [key(e.a), key(e.b)]);
+  for (let i = 0; i < c.E.length; i++)
+    for (let j = i + 1; j < c.E.length; j++) {
+      if (joints[i].some((k) => joints[j].includes(k))) continue;
+      const a = boxes[i], b = boxes[j];
+      if ([0, 2, 4].every((k) => a[k] < b[k + 1] - 0.02 && b[k] < a[k + 1] - 0.02)) out.push([c.E[i].duct, c.E[j].duct]);
+    }
+  return out;
+}
 export interface Problem { text: string; targets: Target[] }
 export interface Summary {
   delivered: number; exhaust: number; unit: number; ductLength: number; worst: number;
@@ -73,10 +106,24 @@ export function summarize(p: Project, c: Calc): Summary {
   const badOpen = p.items.filter((i) => i.open && !parseSize(i.open));
   if (badOpen.length) say('An opening size could not be read. Type it like 14 or 20x12.', items(badOpen));
   if (c.loop) say('Two ducts form a loop, so airflow there is only a guess. Remove one link.');
+  const over = c.E.filter((e) => {
+    const half = (e.s.h ?? e.s.w) / 24, mid = { x: (e.a.x + e.b.x) / 2, y: (e.a.y + e.b.y) / 2 };
+    const room = p.rooms.find((r) => mid.x > r.x && mid.x < r.x + r.w && mid.y > r.y && mid.y < r.y + r.h);
+    return e.z + half > Math.min(s.wallHeight, room?.ceiling ?? s.wallHeight) + 0.001 || e.z - half < 0;
+  });
+  if (over.length) say(`${over.length} section${many(over.length, ' goes', 's go')} above the ceiling or wall height, or into the floor. Change the duct height.`, ducts(over));
+  const hit = clashes(c);
+  if (hit.length) say(`${hit.length} place${many(hit.length, '', 's')} where two ducts run into each other. Raise or lower one of them.`, ducts(hit.flat().map((duct) => ({ duct }))));
+  const short = c.risers.filter((v) => v.tight);
+  if (short.length) say(`${short.length} height change${many(short.length, ' is', 's are')} too small for the elbows. Make the difference bigger, or remove it.`, ducts(short));
+  for (const room of p.rooms) {
+    const a = roomAir(p, c, room);
+    if (a.short) say(`${room.name || 'A room'} is short: ${whole(a.supplied)} of ${whole(a.target)} CFM.`, [{ kind: 'room', id: room.id }]);
+  }
 
   const rise = (s.supplyTemp - s.outsideTemp) * 1.8;
   return {
-    delivered, exhaust, unit, worst: c.worst, ductLength: c.E.reduce((a, e) => a + e.net, 0), problems: w,
+    delivered, exhaust, unit, worst: c.worst, ductLength: c.E.reduce((a, e) => a + e.net, 0) + c.risers.reduce((a, v) => a + v.net, 0), problems: w,
     ok: `Everything is connected, and makeup ${delivered === exhaust ? 'matches' : 'covers'} exhaust${delivered > exhaust ? ' with ' + whole(delivered - exhaust) + ' CFM to spare' : ''}.`,
     heat: rise > 0 && delivered
       ? `Warming ${whole(delivered)} CFM from ${s.outsideTemp} °C to ${s.supplyTemp} °C takes about ${whole(Math.round(heatBtuh(delivered, s.outsideTemp, s.supplyTemp) / 1000) * 1000)} BTU/h of heat into the air.`

@@ -56,7 +56,32 @@ export function exactEnd(a: XY, toward: XY, len: number): XY {
   return Math.abs(dx) >= Math.abs(dy) ? { x: quant(a.x + (dx < 0 ? -len : len)), y: a.y } : { x: a.x, y: quant(a.y + (dy < 0 ? -len : len)) };
 }
 
-export const addDucts = (p: Project, segs: Seg[]): Project => ({ ...p, ducts: [...p.ducts, ...segs.map((s) => ({ id: newId(), ...s }))] });
+/** New runs take the height of the duct they start from. */
+export const addDucts = (p: Project, segs: Seg[]): Project => {
+  const from = segs.length ? p.ducts.find((d) => onDuct({ x: segs[0].x1, y: segs[0].y1 }, d)) : undefined;
+  const z = from?.z;
+  return { ...p, ducts: [...p.ducts, ...segs.map((s) => ({ id: newId(), ...s, ...(z !== undefined && { z }) }))] };
+};
+
+/** Nearest wall or room edge within reach, or the value itself. */
+function toEdge(v: number, edges: number[], reach: number): number {
+  let best = v, bd = reach;
+  for (const e of edges) if (Math.abs(e - v) <= bd) { best = e; bd = Math.abs(e - v); }
+  return best;
+}
+const xEdges = (p: Project, skip: string) => [0, p.settings.length, ...p.rooms.filter((r) => r.id !== skip).flatMap((r) => [r.x, r.x + r.w])];
+const yEdges = (p: Project, skip: string) => [0, p.settings.width, ...p.rooms.filter((r) => r.id !== skip).flatMap((r) => [r.y, r.y + r.h])];
+
+/** Drag one corner of a room (0 top left, 1 top right, 2 bottom right, 3 bottom left). */
+export function resizeRoom(from: Project, id: string, corner: number, to: XY, reach: number): Project {
+  const p = structuredClone(from), r = p.rooms.find((x) => x.id === id);
+  if (!r) return p;
+  const q = inBuilding(p, to), x = toEdge(q.x, xEdges(p, id), reach), y = toEdge(q.y, yEdges(p, id), reach);
+  const ox = corner === 0 || corner === 3 ? r.x + r.w : r.x, oy = corner < 2 ? r.y + r.h : r.y;
+  if (Math.abs(x - ox) >= 1) { r.x = Math.min(x, ox); r.w = quant(Math.abs(x - ox)); }
+  if (Math.abs(y - oy) >= 1) { r.y = Math.min(y, oy); r.h = quant(Math.abs(y - oy)); }
+  return p;
+}
 
 export const DEFAULT_CFM: Record<ItemType, number> = { unit: 4000, out: 500, fan: 1500 };
 
@@ -70,7 +95,16 @@ export function move(from: Project, ref: Ref, dx: number, dy: number, reach: num
   const clamp = (v: number, max: number) => quant(Math.min(Math.max(0, max), Math.max(0, v)));
   if (ref.kind === 'room') {
     const o = p.rooms.find((r) => r.id === ref.id);
-    if (o) { o.x = clamp(o.x + dx, s.length - o.w); o.y = clamp(o.y + dy, s.width - o.h); }
+    if (o) {
+      const x = clamp(o.x + dx, s.length - o.w), y = clamp(o.y + dy, s.width - o.h);
+      /* either side of the room catches on a wall or another room */
+      const catchSide = (v: number, size: number, edges: number[]) => {
+        const a = toEdge(v, edges, reach), b = toEdge(v + size, edges, reach) - size;
+        return a !== v && (b === v || Math.abs(a - v) <= Math.abs(b - v)) ? a : b;
+      };
+      o.x = clamp(catchSide(x, o.w, xEdges(p, o.id)), s.length - o.w);
+      o.y = clamp(catchSide(y, o.h, yEdges(p, o.id)), s.width - o.h);
+    }
     return p;
   }
   if (ref.kind === 'opening') {
