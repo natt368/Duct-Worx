@@ -10,7 +10,9 @@ import { useSize } from './useSize';
 
 /** `fitted` means the whole building is being shown, so it refits when the window or a panel changes size */
 interface View { x: number; y: number; k: number; fitted?: boolean }
-type Draw = { a: XY; to: XY; kind: 'duct' | 'room' | 'measure'; done?: boolean };
+type Draw = { a: XY; to: XY; kind: 'duct' | 'room' | 'measure' | 'scale'; done?: boolean };
+/* the tools that take two points */
+const twoPoint = (t: string): t is Draw['kind'] => t === 'duct' || t === 'room' || t === 'measure' || t === 'scale';
 type Drag =
   | { t: 'pan'; sx: number; sy: number; view: View }
   | { t: 'move'; ref: Ref; at: XY; from: Project; moved: boolean }
@@ -28,6 +30,7 @@ const HINT: Record<string, string> = {
   unit: 'Tap where the makeup air unit goes.',
   fan: 'Tap where a fan pulls air out of the building.',
   measure: 'Drag, or tap two points, to measure a distance.',
+  scale: 'Set the scale: tap two points on the picture that you know the real distance between.',
 };
 
 const pth = (p: XY[]) => 'M' + p.map((q) => q.x.toFixed(3) + ' ' + q.y.toFixed(3)).join('L') + 'Z';
@@ -82,12 +85,13 @@ export function Plan() {
   const screen = (e: React.PointerEvent) => { const r = svg.current!.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   const world = (q: { x: number; y: number }): XY => ({ x: v.x + (q.x - size.w / 2) / k, y: v.y + (q.y - size.h / 2) / k });
   const reach = 14 / k;
-  const snapFor = (kind: Draw['kind'], w: XY) => (kind === 'duct' ? snapPoint(project, w, reach) : inBuilding(project, w));
+  /* scale points are taken exactly where tapped: the picture may reach past the building */
+  const snapFor = (kind: Draw['kind'], w: XY) => (kind === 'scale' ? w : kind === 'duct' ? snapPoint(project, w, reach) : inBuilding(project, w));
   const cancelDraw = () => { setDraw(null); setTyped(''); };
 
   const finish = (d: Draw) => {
     const st = useStore.getState();
-    if (d.kind === 'measure') return setDraw({ ...d, done: true });
+    if (d.kind === 'measure' || d.kind === 'scale') return setDraw({ ...d, done: true });
     cancelDraw();
     if (d.kind === 'duct') { st.commit(addDucts(st.project!, route(st.project!, d.a, d.to))); useStore.setState({ sel: null }); return; }
     const w = quant(Math.abs(d.a.x - d.to.x)), h = quant(Math.abs(d.a.y - d.to.y));
@@ -95,6 +99,16 @@ export function Plan() {
     const id = newId();
     st.commit({ ...st.project!, rooms: [...st.project!.rooms, { id, name: '', x: Math.min(d.a.x, d.to.x), y: Math.min(d.a.y, d.to.y), w, h }] });
     useStore.setState({ sel: { kind: 'room', id }, tool: 'select' });
+  };
+
+  /* stretch the picture about the first point so the two points are the typed distance apart */
+  const applyScale = () => {
+    const real = parseFeet(typed), bg = project.background;
+    if (!draw || !bg || !real || real <= 0) return;
+    const f = real / Math.hypot(draw.to.x - draw.a.x, draw.to.y - draw.a.y);
+    useStore.getState().commit({ ...project, background: { ...bg, ftPerPx: bg.ftPerPx * f, x: draw.a.x - (draw.a.x - bg.x) * f, y: draw.a.y - (draw.a.y - bg.y) * f } });
+    cancelDraw();
+    useStore.setState({ tool: 'select' });
   };
 
   const enterTyped = () => {
@@ -110,7 +124,7 @@ export function Plan() {
 
   /* typing a number while a run is being drawn goes straight into the length box */
   useEffect(() => {
-    if (!draw || draw.kind === 'measure') return;
+    if (!draw || draw.kind === 'measure' || draw.kind === 'scale') return;
     const onKey = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement).tagName === 'INPUT') return;
       if (/^[\d.]$/.test(e.key)) { e.preventDefault(); setTyped((t) => t + e.key); document.getElementById('exact')?.focus(); }
@@ -134,7 +148,7 @@ export function Plan() {
     if (e.button === 1) { drag.current = { t: 'pan', sx: q.x, sy: q.y, view: v }; return; }
     if (e.button) return;
     const st = useStore.getState();
-    if (tool === 'duct' || tool === 'room' || tool === 'measure') {
+    if (twoPoint(tool)) {
       if (draw && !draw.done) { setDraw({ ...draw, to: snapFor(tool, w) }); drag.current = { t: 'draw', sx: q.x, sy: q.y, second: true }; return; }
       const a = snapFor(tool, w);
       setTyped('');
@@ -183,7 +197,7 @@ export function Plan() {
       return;
     }
     if (prev) pointers.current.set(e.pointerId, q);
-    if (draw && !draw.done && (tool === 'duct' || tool === 'room' || tool === 'measure')) setDraw({ ...draw, to: snapFor(tool, w) });
+    if (draw && !draw.done && twoPoint(tool)) setDraw({ ...draw, to: snapFor(tool, w) });
     if (!d) return;
     const st = useStore.getState();
     if (d.t === 'pan') setView({ k: d.view.k, x: d.view.x - (q.x - d.sx) / d.view.k, y: d.view.y - (q.y - d.sy) / d.view.k });
@@ -242,7 +256,17 @@ export function Plan() {
       </svg>
       <TopStrip hint={empty && tool === 'select' ? 'To start, choose Makeup unit and tap where it goes. Then choose Duct and drag from the unit.' : HINT[tool]} />
       <BottomStrip>
-        {draw && draw.kind !== 'measure' && (
+        {draw?.kind === 'scale' && draw.done && (
+          <form className="exact" onSubmit={(e) => { e.preventDefault(); applyScale(); }}>
+            <label>
+              Real distance between the points, ft
+              <input id="exact" autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} inputMode="decimal" autoComplete="off" />
+            </label>
+            <button type="submit">Apply</button>
+            <button type="button" onClick={cancelDraw}>Cancel</button>
+          </form>
+        )}
+        {draw && (draw.kind === 'duct' || draw.kind === 'room') && (
           <form className="exact" onSubmit={(e) => { e.preventDefault(); enterTyped(); }}>
             <label>
               {draw.kind === 'duct' ? 'Exact length, ft' : 'Size, ft (24x20)'}
@@ -263,7 +287,7 @@ function Label({ x, y, fs, k, children, ...rest }: { x: number; y: number; fs: n
 }
 
 function Drawing({ project: P, c, k, isSel }: { project: Project; c: Calc; k: number; isSel: (kind: string, id: string) => boolean }) {
-  const s = P.settings, fs = 13 / k, lw = 1.5 / k, sel = useStore((st) => st.sel);
+  const s = P.settings, bg = P.background, fs = 13 / k, lw = 1.5 / k, sel = useStore((st) => st.sel);
   const step = k >= 14 ? 1 : k >= 5 ? 5 : 10;
   let grid = '';
   for (let x = 0; x <= s.length; x += step) grid += `M${x} 0V${s.width}`;
@@ -272,9 +296,10 @@ function Drawing({ project: P, c, k, isSel }: { project: Project; c: Calc; k: nu
   return (
     <>
       <rect x={0} y={0} width={s.length} height={s.width} fill="var(--sheet)" />
+      {bg && <image data-testid="picture" href={bg.data} x={bg.x} y={bg.y} width={bg.w * bg.ftPerPx} height={bg.h * bg.ftPerPx} opacity={bg.fade} preserveAspectRatio="none" />}
       <path d={grid} stroke="var(--grid)" strokeWidth={1 / k} fill="none" />
       {P.rooms.map((r) => (
-        <rect key={r.id} data-k="room" data-id={r.id} x={r.x} y={r.y} width={r.w} height={r.h} fill="var(--soft)" fillOpacity={0.7} stroke={isSel('room', r.id) ? 'var(--duct)' : 'var(--mut)'} strokeWidth={(isSel('room', r.id) ? 4 : 2) / k} />
+        <rect key={r.id} data-k="room" data-id={r.id} x={r.x} y={r.y} width={r.w} height={r.h} fill="var(--soft)" fillOpacity={bg ? 0.2 : 0.7} stroke={isSel('room', r.id) ? 'var(--duct)' : 'var(--mut)'} strokeWidth={(isSel('room', r.id) ? 4 : 2) / k} />
       ))}
       <rect x={0} y={0} width={s.length} height={s.width} fill="none" stroke="var(--ink)" strokeWidth={4 / k} pointerEvents="none" />
       {P.openings.map((o) => (
@@ -361,14 +386,15 @@ function Ghost({ project, draw, k, fs }: { project: Project; draw: Draw; k: numb
       </g>
     );
   }
+  const measuring = draw.kind === 'measure' || draw.kind === 'scale';
   const segs = draw.kind === 'duct' ? route(project, a, to) : [{ x1: a.x, y1: a.y, x2: to.x, y2: to.y }];
   return (
     <g pointerEvents="none">
       <circle cx={a.x} cy={a.y} r={5 / k} fill="var(--duct)" />
       {segs.map((d, i) => (
         <g key={i}>
-          <path d={`M${d.x1} ${d.y1}L${d.x2} ${d.y2}`} stroke="var(--duct)" strokeOpacity={0.6} strokeWidth={(draw.kind === 'measure' ? 2 : 8) / k} strokeLinecap="round" />
-          <Label x={(d.x1 + d.x2) / 2} y={(d.y1 + d.y2) / 2 - fs * 0.7} fs={fs} k={k}>{feet(Math.hypot(d.x2 - d.x1, d.y2 - d.y1))}</Label>
+          <path d={`M${d.x1} ${d.y1}L${d.x2} ${d.y2}`} stroke="var(--duct)" strokeOpacity={0.6} strokeWidth={(measuring ? 2 : 8) / k} strokeLinecap="round" />
+          <Label x={(d.x1 + d.x2) / 2} y={(d.y1 + d.y2) / 2 - fs * 0.7} fs={fs} k={k}>{draw.kind === 'scale' ? '' : feet(Math.hypot(d.x2 - d.x1, d.y2 - d.y1))}</Label>
         </g>
       ))}
     </g>

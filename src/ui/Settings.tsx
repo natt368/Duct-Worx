@@ -1,8 +1,10 @@
 /* Every setting for the job, in one place. The Settings button opens it from any view. */
+import { THICKNESS } from '../core/fittings';
 import { GAUGES, LIMITS } from '../core/schema';
 import type { Settings } from '../core/types';
 import { useStore } from '../state/store';
 import { Field } from './Field';
+import { PlanPicture } from './PlanPicture';
 
 export const SHAPES = [['rect', 'Rectangular'], ['round', 'Round']] as const;
 
@@ -11,7 +13,8 @@ export function JobSettings() {
   const { preview, commit } = useStore.getState();
   const s = project.settings;
   const set = (change: Partial<Settings>) => commit({ ...project, settings: { ...s, ...change } });
-  const setting = (k: keyof Settings, label: string, step?: number, disabled = false) => (
+  type Num = { [K in keyof Settings]: Settings[K] extends number ? K : never }[keyof Settings];
+  const setting = (k: Num, label: string, step?: number, disabled = false) => (
     <Field label={label} type="number" min={LIMITS[k][0]} max={LIMITS[k][1]} step={step} value={s[k]} disabled={disabled}
       onPreview={(v) => preview({ ...project, settings: { ...s, [k]: +v } })} onCommit={(v) => set({ [k]: +v })} />
   );
@@ -45,11 +48,22 @@ export function JobSettings() {
           {setting('end', 'End allowance, in', 0.125)}
         </div>
         <p className="mut">Seams and ends are added outside the finished size on every pattern, with notched corners. Set both to 0 for butt-welded work.</p>
+        <label className="field">Sheet size for layouts
+          <select value={s.sheet} onChange={(e) => set({ sheet: +e.target.value })}><option value={96}>4 × 8 ft</option><option value={120}>4 × 10 ft</option></select>
+        </label>
+        <label className="check"><input type="checkbox" checked={s.bendOn} onChange={(e) => set({ bendOn: e.target.checked })} />Allow for metal thickness and bends</label>
+        {s.bendOn && (
+          <>
+            <div className="two">{setting('kFactor', 'K-factor', 0.01)}{setting('bendRadius', 'Inside bend radius, in', 0.01)}</div>
+            <p className="mut">{s.gauge} ga is {THICKNESS[s.gauge]}" thick. K-factor is where the metal neither stretches nor shrinks in a bend, as a share of thickness. Check it against a test bend on your brake.</p>
+          </>
+        )}
       </section>
       <section>
         <h3>Makeup air heating</h3>
         <div className="two">{setting('outsideTemp', 'Coldest outside, °C')}{setting('supplyTemp', 'Air off the unit, °C')}</div>
       </section>
+      <PlanPicture />
       <section>
         <h3>Drawing</h3>
         <div className="two">

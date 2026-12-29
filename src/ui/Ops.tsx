@@ -1,7 +1,7 @@
 import type { Op, Style } from '../core/draw';
 
 const ST: Record<Style, [string, number, string?]> = {
-  cut: ['var(--ink)', 1.8], net: ['var(--mut)', 0.7], bend: ['var(--duct)', 1, '6 4'], dim: ['var(--mut)', 0.8], face: ['var(--edge)', 0.5], room: ['var(--mut)', 1],
+  cut: ['var(--ink)', 1.8], net: ['var(--mut)', 0.7], bend: ['var(--duct)', 1, '6 4'], dim: ['var(--mut)', 0.8], face: ['var(--edge)', 0.5], room: ['var(--mut)', 1], solid: ['var(--edge)', 0.3],
 };
 
 export function Ops({ ops }: { ops: Op[] }) {

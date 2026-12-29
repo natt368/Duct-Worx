@@ -46,7 +46,9 @@ describe('fitting patterns from the brief', () => {
 
   it('matches the prototype exactly, with allowances, including the DXF', () => {
     const old = prototype();
-    for (const type of Object.keys(TY))
+    /* the types added after the prototype have nothing to compare with */
+    const added = ['rcap', 'bcap', 'roff', 'boff', 'tapx'];
+    for (const type of Object.keys(TY).filter((t) => !added.includes(t)))
       for (const set of [none, { seam: 0.5, end: 1 }]) {
         const a = make(type, {}, set), b = old.make(type, {}, set);
         expect(dxf(a)).toBe(old.dxf(b));

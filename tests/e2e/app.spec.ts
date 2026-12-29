@@ -310,3 +310,76 @@ for (const [name, viewport] of [['tablet', { width: 834, height: 1112 }], ['phon
     for (const b of ['Corner', 'Top', 'Front', 'Side', 'Fit', 'Close panel']) expect(await reachable(page, b), b).toBe(true);
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   });
+
+test('shop features: new fittings, bend switch, sheets and the fuller exports', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await example(page);
+  await tab(page, 'Fittings');
+  for (const name of ['Round end cap', 'Square end cap', 'Round offset', 'Square offset', 'Square branch on round']) {
+    await button(page, name).click();
+    await expect(page.getByRole('img', { name: 'Flat patterns' }).locator('path').first()).toBeAttached();
+    await expect(page.locator('.bad')).toHaveCount(0);
+  }
+  await button(page, 'Round offset').click();
+  await page.screenshot({ path: 'test-results/offset.png' });
+  await tab(page, 'Materials');
+  await expect(page.getByRole('heading', { name: 'Sheets for the fittings' })).toBeVisible();
+  await expect(page.getByRole('img', { name: 'Sheet 1' })).toBeVisible();
+  await button(page, 'Settings').click();
+  const panel = page.locator('aside');
+  await panel.getByLabel('Sheet size for layouts').selectOption('96');
+  await expect(page.getByText(/sheets? of 4 × 8 ft/)).toBeVisible();
+  await panel.getByLabel('Allow for metal thickness and bends').check();
+  await expect(panel.getByLabel('K-factor')).toHaveValue('0.45');
+  await expect(page.getByText('They allow for metal thickness and bends.', { exact: false })).toBeVisible();
+  await page.screenshot({ path: 'test-results/sheets.png' });
+  const fromExport = (name: string) => download(page, async () => { await page.getByRole('button', { name: /^Export/ }).click(); await button(page, name).click(); });
+  const csv = await fromExport('Material list (CSV)');
+  expect(csv.name).toBe('Example-shop-materials.csv');
+  expect(csv.data.toString()).toContain('"Item","Amount","Weight"');
+  const sheets = await fromExport('Sheet layouts (DXF)');
+  expect(sheets.name).toBe('Example-shop-sheets.dxf');
+  const pdfFile = await fromExport('Job drawings (PDF)');
+  expect(pdfFile.data.toString('latin1')).toContain('(Example shop: 3D view)');
+  expect(pdfFile.data.toString('latin1')).toContain('(Sheet 1 of ');
+  expect(errors).toEqual([]);
+});
+
+/** A one-page PDF with a box drawn on it. */
+const planPdf = () => {
+  const stream = '2 w 40 40 520 320 re S';
+  const objects = ['<</Type/Catalog/Pages 2 0 R>>', '<</Type/Pages/Count 1/Kids[3 0 R]>>', '<</Type/Page/Parent 2 0 R/MediaBox[0 0 600 400]/Contents 4 0 R>>', `<</Length ${stream.length}>>\nstream\n${stream}\nendstream`];
+  let body = '%PDF-1.4\n';
+  const at = objects.map((o, i) => { const here = body.length; body += `${i + 1} 0 obj\n${o}\nendobj\n`; return here; });
+  const xref = body.length;
+  body += `xref\n0 5\n0000000000 65535 f \n${at.map((n) => String(n).padStart(10, '0') + ' 00000 n \n').join('')}trailer\n<</Size 5/Root 1 0 R>>\nstartxref\n${xref}\n%%EOF`;
+  return Buffer.from(body);
+};
+
+test('floor plan picture: add a PDF, set the scale by two points, keep it after reload', async ({ page }) => {
+  const errors: string[] = [], outside: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.on('request', (r) => { if (!/^(http:\/\/localhost|data:|blob:)/.test(r.url())) outside.push(r.url()); });
+  await example(page);
+  await page.getByTestId('picture-file').setInputFiles({ name: 'floor.pdf', mimeType: 'application/pdf', buffer: planPdf() });
+  const picture = page.getByTestId('picture');
+  await expect(picture).toBeAttached();
+  await expect(picture).toHaveAttribute('width', '80');
+  await page.locator('aside').getByRole('button', { name: 'Set scale' }).click();
+  const plan = page.getByTestId('plan'), box = (await plan.boundingBox())!;
+  const k = +(await plan.getAttribute('data-view'))!.split(',')[2];
+  const y = box.y + box.height / 2, x = box.x + box.width / 2;
+  await page.mouse.click(x - 10 * k, y);
+  await page.mouse.click(x + 10 * k, y);
+  /* the two points are 20 ft apart on screen; saying 40 ft doubles the picture */
+  await page.getByLabel('Real distance between the points, ft').fill('40');
+  await button(page, 'Apply').click();
+  await expect.poll(async () => +(await picture.getAttribute('width'))!).toBeCloseTo(160, 0);
+  await page.screenshot({ path: 'test-results/picture.png' });
+  await expect(page.getByTestId('status')).toHaveText('Saved in this browser only');
+  await page.reload();
+  await expect.poll(async () => +(await page.getByTestId('picture').getAttribute('width'))!).toBeCloseTo(160, 0);
+  expect(errors).toEqual([]);
+  expect(outside).toEqual([]);
+});

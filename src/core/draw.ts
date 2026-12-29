@@ -2,11 +2,13 @@
 import type { Calc } from './calc';
 import type { Fitting, Pt2, Pt3 } from './fittings';
 import { inch, whole } from './format';
+import { SHEET_WIDTH, type Layout } from './nest';
 import type { JobFitting, MatRow } from './report';
 import { SAFETY, TEST_PIECE } from './safety';
+import { solids } from './solid';
 import { ITEM_NAME, type Project } from './types';
 
-export type Style = 'cut' | 'net' | 'bend' | 'dim' | 'face' | 'room';
+export type Style = 'cut' | 'net' | 'bend' | 'dim' | 'face' | 'room' | 'solid';
 export type LineOp = { p: Pt2[]; z?: 1; s: Style; f?: number };
 export type TextOp = { t: string; x: number; y: number; sz: number; a?: 'middle' | 'end'; r?: 1 };
 export type Op = LineOp | TextOp;
@@ -128,4 +130,76 @@ export function materialSheets(rows: MatRow[]): Op[][] {
     pages.push(o);
   }
   return pages;
+}
+
+/** The whole job seen from a corner, for the PDF: far faces first, so near ones cover them. */
+export function viewSheet(p: Project, c: Calc, date: string): Op[] {
+  const s = p.settings, yaw = -0.6, pit = 0.62;
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pit), sp = Math.sin(pit);
+  /* plan y grows toward the viewer, so it is flipped to keep left and right true */
+  const turn = (x: number, y: number, z: number): Pt3 => { const a = x * cy + y * sy, q = x * sy - y * cy; return [a, -(z * cp + q * sp), q * cp - z * sp]; };
+  const L = s.length, W = s.width, H = s.wallHeight;
+  const corners = [0, L].flatMap((x) => [0, W].flatMap((y) => [0, H].map((z) => turn(x, y, z))));
+  const xs = corners.map((q) => q[0]), ys = corners.map((q) => q[1]);
+  const k = Math.min(720 / (Math.max(...xs) - Math.min(...xs)), 500 / (Math.max(...ys) - Math.min(...ys)));
+  const at = (q: Pt3): Pt2 => [396 + (q[0] - (Math.max(...xs) + Math.min(...xs)) / 2) * k, 296 + (q[1] - (Math.max(...ys) + Math.min(...ys)) / 2) * k];
+  const line = (pts: [number, number, number][], style: Style, closed?: 1): Op => ({ p: pts.map((v) => at(turn(...v))), s: style, ...(closed && { z: 1 as const }) });
+  const floor = (x: number, y: number, w: number, h: number, z = 0): [number, number, number][] => [[x, y, z], [x + w, y, z], [x + w, y + h, z], [x, y + h, z]];
+
+  const o: Op[] = [line(floor(0, 0, L, W), 'cut', 1), line(floor(0, 0, L, W, H), 'dim', 1)];
+  for (const [x, y] of [[0, 0], [L, 0], [L, W], [0, W]]) o.push(line([[x, y, 0], [x, y, H]], 'dim'));
+  for (const r of p.rooms) o.push(line(floor(r.x, r.y, r.w, r.h), 'room', 1));
+
+  const faces: { d: number; op: Op }[] = [];
+  const face = (pts: Pt3[], tone: number) => {
+    const v = pts.map((q) => turn(...q));
+    faces.push({ d: v.reduce((a, q) => a + q[2], 0) / v.length, op: { p: v.map(at), z: 1, s: 'solid', f: tone } });
+  };
+  for (const part of solids(p, c)) {
+    const point = (i: number): Pt3 => [part.positions[i * 3], part.positions[i * 3 + 1], part.positions[i * 3 + 2]];
+    for (let i = 0; i < part.index.length; i += 6) {
+      const q = [0, 1, 2, 5].map((j) => point(part.index[i + j]));
+      const u = q[1].map((n, j) => n - q[0][j]), w = q[3].map((n, j) => n - q[0][j]);
+      const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+      const light = Math.abs(n[0] * 0.35 - n[1] * 0.45 + n[2] * 0.82) / (Math.hypot(...n) || 1);
+      face(q, Math.min(0.95, (part.kind === 'duct' ? 0.5 : 0.32) + 0.4 * light));
+    }
+  }
+  o.push(...faces.sort((a, b) => b.d - a.d).map((f) => f.op));
+
+  const label = (text: string, x: number, y: number, z: number) => { const q = at(turn(x, y, z)); o.push({ t: text, x: q[0], y: q[1], sz: 7, a: 'middle' }); };
+  const seen = new Set<string>();
+  for (const e of c.E) {
+    if (seen.has(e.duct + e.s.t) || e.net < 2) continue;
+    seen.add(e.duct + e.s.t);
+    label(e.s.t, e.mid.x, e.mid.y, e.z + (e.s.h ?? e.s.w) / 24 + 1.2);
+  }
+  for (const i of p.items) {
+    if (i.type === 'out') continue;
+    const z = i.z ?? (i.type === 'fan' ? H - 2 : s.ductElevation);
+    face([[i.x - 1, i.y - 1, z], [i.x + 1, i.y - 1, z], [i.x + 1, i.y + 1, z], [i.x - 1, i.y + 1, z]], 0.6);
+    o.push(faces[faces.length - 1].op);
+    label(`${i.name || ITEM_NAME[i.type]} ${whole(i.cfm)} CFM`, i.x, i.y, z + 2);
+  }
+  for (const r of p.rooms) if (r.name) label(r.name, r.x + r.w / 2, r.y + r.h / 2, 0.5);
+  o.push({ t: p.name + ': 3D view', x: 28, y: 576, sz: 14 }, { t: date, x: 764, y: 576, sz: 9, a: 'end' }, safetyLine());
+  return o;
+}
+
+/** One sheet of metal with its pieces. Drawn to fit a letter page. */
+export function metalSheet(l: Layout, i: number, gauge: number): Op[] {
+  const k = Math.min(736 / l.length, 470 / SHEET_WIDTH), x0 = 396 - (l.length * k) / 2, y0 = 70;
+  const at = ([x, y]: Pt2): Pt2 => [x0 + x * k, y0 + (SHEET_WIDTH - y) * k];
+  const o: Op[] = [
+    { t: `Sheet ${i + 1} of ${l.sheets.length}: 4 × ${l.length / 12} ft, ${gauge} ga`, x: 28, y: 40, sz: 14 },
+    { p: [[0, 0], [l.length, 0], [l.length, SHEET_WIDTH], [0, SHEET_WIDTH]].map((q) => at(q as Pt2)), z: 1, s: 'room' },
+  ];
+  for (const q of l.sheets[i]) {
+    o.push({ p: q.cut.map(at), z: 1, s: 'cut' });
+    q.bends.forEach((b) => o.push({ p: b.map(at), s: 'bend' }));
+    const c = at([q.x + q.w / 2, q.y + q.h / 2]);
+    if (q.w * k > 40 && q.h * k > 9) o.push({ t: (q.name + ': ' + q.label).slice(0, Math.floor((q.w * k) / 4)), x: c[0], y: c[1] + 2, sz: 6.5, a: 'middle' });
+  }
+  o.push(safetyLine());
+  return o;
 }
