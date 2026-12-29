@@ -7,6 +7,7 @@ import { duplicate, importText, openFromFolder, recent, removeFromList, rename, 
 import { saver, useStore } from '../state/store';
 import { folderSupported, pickFolder } from './files';
 import { Screen } from './Header';
+import { InstallNote } from './install';
 
 export const go = (o: Opened) => {
   if (o.note) sessionStorage.setItem('note', o.note);
@@ -66,6 +67,8 @@ export function Home() {
       </div>
       <p className="mut">To upload a project, use Open existing project or drop the file anywhere on this page. <button className="link" onClick={example}>Try the example shop</button></p>
 
+      <InstallNote />
+
       <section aria-labelledby="folder-h">
         <h2 id="folder-h">Project folder</h2>
         {!folderSupported() ? (
@@ -78,6 +81,7 @@ export function Home() {
               <span><b>{status.folderName}</b> {status.needsReconnect ? 'needs permission again' : 'connected'}</span>
               {status.needsReconnect && <button className="go" onClick={() => attempt(() => saver.reconnect())}>Reconnect folder</button>}
               <button onClick={() => attempt(() => saver.disconnect())}>Disconnect</button>
+              <a className="button" href="#/backups">Restore a backup</a>
             </p>
             <ul className="files">
               {files.map((f) => <li key={f}><button onClick={() => attempt(async () => go(await openFromFolder(saver.connected!, f)))}>{f}</button></li>)}

@@ -60,8 +60,12 @@ test('new project, draw, reload, export', async ({ page }) => {
   expect(saved.ducts.length).toBe(2);
   expect(saved.ducts[0].x2 - saved.ducts[0].x1).toBe(60);
 
+  await button(page, '3D').click();
+  await expect(page.getByTestId('view3d').locator('canvas')).toBeVisible();
+
   await page.reload();
   await expect(page.getByText('1,000 CFM makeup air')).toBeVisible();
+  await button(page, '2D').click();
   const again = await download(page, async () => { await page.getByRole('button', { name: /^Export/ }).click(); await page.getByRole('button', { name: /Project file/ }).click(); });
   expect(again.data.toString()).toBe(file.data.toString());
 
@@ -382,4 +386,68 @@ test('floor plan picture: add a PDF, set the scale by two points, keep it after 
   await expect.poll(async () => +(await page.getByTestId('picture').getAttribute('width'))!).toBeCloseTo(160, 0);
   expect(errors).toEqual([]);
   expect(outside).toEqual([]);
+});
+
+test('works without internet after the first visit, 3D and PDF floor plans included', async ({ page, context }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto('./');
+  await expect(page.getByText('Ready to work without internet.')).toBeVisible();
+  await context.setOffline(true);
+  await page.reload();
+  await page.getByRole('button', { name: 'Try the example shop' }).click();
+  await expect(page.getByText('4,000 CFM makeup air')).toBeVisible();
+  /* neither of these was ever opened while online */
+  await button(page, '3D').click();
+  await expect(page.getByTestId('view3d').locator('canvas')).toBeVisible();
+  await button(page, '2D').click();
+  await page.getByTestId('picture-file').setInputFiles({ name: 'floor.pdf', mimeType: 'application/pdf', buffer: planPdf() });
+  await expect(page.getByTestId('picture')).toBeAttached();
+  await page.reload();
+  await expect(page.getByTestId('picture')).toBeAttached();
+  expect(errors).toEqual([]);
+});
+
+test('backups: restore an earlier version, undo it, or open it as a copy', async ({ baseURL, viewport }, info) => {
+  const context = await chromium.launchPersistentContext(info.outputPath('profile'), { baseURL, viewport });
+  const page = context.pages()[0] ?? (await context.newPage());
+  await page.addInitScript(fakePicker);
+  await page.goto('./');
+  await page.getByRole('button', { name: 'Connect a folder' }).click();
+  await expect(page.getByText('connected')).toBeVisible();
+  await newProject(page, 'Bay 3');
+  await layOut(page);
+  await expect(page.getByTestId('status')).toHaveText('Saved to folder');
+  await button(page, 'Settings').click(); /* the last outlet placed is still selected */
+  const customer = page.getByLabel('Customer or site');
+  await customer.fill('Second');
+  await customer.press('Enter');
+  await page.keyboard.press('Control+s');
+  await expect(page.getByTestId('status')).toHaveText('Saved to folder');
+  await page.locator('aside').getByRole('link', { name: 'See backups' }).click();
+  await expect(page.getByRole('heading', { name: 'Backups' })).toBeVisible();
+  await page.getByRole('button', { name: 'Restore' }).last().click();
+  await expect(page.getByText(/^Restored the version/)).toBeVisible();
+  await expect.poll(async () => JSON.parse(await folderFile(page, 'Bay 3.ductworx')).customer).toBe('');
+  await button(page, 'Undo').click();
+  await expect.poll(async () => JSON.parse(await folderFile(page, 'Bay 3.ductworx')).customer).toBe('Second');
+  await page.getByRole('button', { name: 'Open as a copy' }).first().click();
+  await expect(page.getByLabel('Project name')).toHaveValue('Bay 3 (restored)');
+  await context.close();
+});
+
+test('keyboard: pick, move, edit and leave the drawing without a mouse', async ({ page }) => {
+  await example(page);
+  const drawing = page.locator('.plan'), panel = page.locator('aside');
+  await drawing.focus();
+  await page.keyboard.press('.');
+  await expect(panel.getByRole('heading', { name: 'Duct', exact: true })).toBeVisible();
+  await page.keyboard.press('Shift+ArrowDown');
+  await expect(button(page, 'Undo')).toBeEnabled();
+  await page.keyboard.press('Enter');
+  await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest('aside'))).toBe(true);
+  await drawing.focus();
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  await expect.poll(() => page.evaluate(() => !document.activeElement?.closest('.plan'))).toBe(true);
 });

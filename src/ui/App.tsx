@@ -3,6 +3,7 @@ import { readProject } from '../core/schema';
 import { getRecord } from '../storage/db';
 import { openFromFolder } from '../storage/library';
 import { saver, useStore } from '../state/store';
+import { Backups } from './Backups';
 import { Screen } from './Header';
 import { Help } from './Help';
 import { Home } from './Home';
@@ -41,6 +42,7 @@ export function App() {
   if (!ready) return <Screen><p>Opening…</p></Screen>;
   if (page === 'new') return <NewProject />;
   if (page === 'help') return <Screen onHelp><Help /></Screen>;
+  if (page === 'backups') return <Screen><Backups /></Screen>;
   if (page === 'p' && id) return <Project key={id} id={id} view={view || 'plan'} />;
   return <Home />;
 }

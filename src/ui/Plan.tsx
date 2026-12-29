@@ -1,10 +1,10 @@
 /* The 2D drawing. Coordinates are feet; `view` says which part of the building is on screen. */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { calc, ductEnds, key, type Calc, type XY } from '../core/calc';
 import { DEFAULT_CFM, addDucts, dragEnd, exactEnd, inBuilding, move, onWall, quant, resizeRoom, route, snapPoint, type Ref } from '../core/edit';
 import { feet, parseFeet, whole } from '../core/format';
 import { newId, type Project } from '../core/types';
-import { looking, useStore } from '../state/store';
+import { looking, useStore, type Selection } from '../state/store';
 import { BottomStrip, TopStrip, Zoom } from './Overlay';
 import { useSize } from './useSize';
 
@@ -226,19 +226,23 @@ export function Plan() {
     }
   };
 
+  /* keys for the drawing itself: arrows move the view, Shift+arrows move the selected thing */
   useEffect(() => {
     const el = box.current?.closest('.plan');
-    const arrows = (e: Event) => {
-      const by = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[(e as KeyboardEvent).key];
+    const keys = (e: Event) => {
+      const { key: pressed, shiftKey } = e as KeyboardEvent;
+      const by = ({ ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] } as Record<string, [number, number]>)[pressed];
       if (!by || e.target !== el) return;
       e.preventDefault();
-      setView({ k, x: v.x + (by[0] * 60) / k, y: v.y + (by[1] * 60) / k });
+      if (shiftKey && sel && sel.kind !== 'fitting') {
+        const step = (s.snap || 1) / 12, st = useStore.getState();
+        st.commit(move(st.project!, sel, by[0] * step, by[1] * step, step / 4));
+      } else setView({ k, x: v.x + (by[0] * 60) / k, y: v.y + (by[1] * 60) / k });
     };
-    el?.addEventListener('keydown', arrows);
-    return () => el?.removeEventListener('keydown', arrows);
+    el?.addEventListener('keydown', keys);
+    return () => el?.removeEventListener('keydown', keys);
   });
 
-  const isSel = (kind: string, id: string) => sel?.kind === kind && sel.id === id;
   const empty = !project.items.length && !project.ducts.length && !project.rooms.length;
   const vb = `${v.x - size.w / 2 / k} ${v.y - size.h / 2 / k} ${size.w / k || 1} ${size.h / k || 1}`;
 
@@ -251,7 +255,7 @@ export function Plan() {
         onPointerDown={down} onPointerMove={moveTo} onPointerUp={up}
         onPointerCancel={() => { pointers.current.clear(); drag.current = null; cancelDraw(); useStore.getState().cancel(); }}
       >
-        {view && <Drawing project={project} c={c} k={k} isSel={isSel} />}
+        {view && <Drawing project={project} c={c} k={k} sel={sel} />}
         {draw && <Ghost project={project} draw={draw} k={k} fs={fs} />}
       </svg>
       <TopStrip hint={empty && tool === 'select' ? 'To start, choose Makeup unit and tap where it goes. Then choose Duct and drag from the unit.' : HINT[tool]} />
@@ -286,8 +290,9 @@ function Label({ x, y, fs, k, children, ...rest }: { x: number; y: number; fs: n
   return <text x={x} y={y} fontSize={fs} strokeWidth={3 / k} textAnchor="middle" {...rest}>{children}</text>;
 }
 
-function Drawing({ project: P, c, k, isSel }: { project: Project; c: Calc; k: number; isSel: (kind: string, id: string) => boolean }) {
-  const s = P.settings, bg = P.background, fs = 13 / k, lw = 1.5 / k, sel = useStore((st) => st.sel);
+const Drawing = memo(function Drawing({ project: P, c, k, sel }: { project: Project; c: Calc; k: number; sel: Selection }) {
+  const s = P.settings, bg = P.background, fs = 13 / k, lw = 1.5 / k;
+  const isSel = (kind: string, id: string) => sel?.kind === kind && sel.id === id;
   const step = k >= 14 ? 1 : k >= 5 ? 5 : 10;
   let grid = '';
   for (let x = 0; x <= s.length; x += step) grid += `M${x} 0V${s.width}`;
@@ -373,7 +378,7 @@ function Drawing({ project: P, c, k, isSel }: { project: Project; c: Calc; k: nu
       {selDuct && ductEnds(selDuct).map((p, i) => <circle key={i} data-h={i} cx={p.x} cy={p.y} r={9 / k} fill="var(--sheet)" stroke="var(--ink)" strokeWidth={3 / k} />)}
     </>
   );
-}
+});
 
 function Ghost({ project, draw, k, fs }: { project: Project; draw: Draw; k: number; fs: number }) {
   const { a, to } = draw;

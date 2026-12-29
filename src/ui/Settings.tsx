@@ -74,6 +74,10 @@ export function JobSettings() {
           </label>
         </div>
       </section>
+      <section>
+        <h3>Earlier versions</h3>
+        <p><a className="button" href={`#/p/${project.id}/backups`}>See backups</a></p>
+      </section>
     </>
   );
 }

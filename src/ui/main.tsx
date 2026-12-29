@@ -4,6 +4,8 @@ import '@fontsource/barlow/latin-500.css';
 import '@fontsource/barlow/latin-600.css';
 import '@fontsource/barlow/latin-700.css';
 import { App } from './App';
+import { startOffline } from './install';
 import './styles.css';
 
+startOffline();
 createRoot(document.getElementById('root')!).render(<App />);

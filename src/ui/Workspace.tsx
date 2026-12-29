@@ -3,6 +3,7 @@ import { remove } from '../core/edit';
 import { TEST_PIECE } from '../core/safety';
 import { STATE_TEXT } from '../storage/saver';
 import { saver, useStore, type Tool } from '../state/store';
+import { Backups } from './Backups';
 import { BottomBar } from './BottomBar';
 import { allDxf, jobPdf, materialsCsv, projectFile, sheetsDxf } from './exports';
 import { Field } from './Field';
@@ -69,6 +70,28 @@ export function Workspace({ view }: { view: string }) {
       if (k === 'tab' && !e.shiftKey && (e.target as HTMLElement).closest('.plan')?.matches(':focus')) {
         e.preventDefault();
         useStore.setState((s) => ({ mode: s.mode === '2d' ? '3d' : '2d', tool: 'select' }));
+        return;
+      }
+      const onDrawing = (e.target as HTMLElement).classList.contains('plan');
+      /* step through the things on the plan without a mouse */
+      if (onDrawing && (k === '.' || k === ',')) {
+        e.preventDefault();
+        const { sel, project: p } = useStore.getState();
+        const all = ([['duct', p!.ducts], ['item', p!.items], ['room', p!.rooms], ['opening', p!.openings]] as const).flatMap(([kind, list]) => list.map((o) => ({ kind, id: o.id })));
+        if (!all.length) return;
+        const at = all.findIndex((o) => o.kind === sel?.kind && o.id === sel?.id);
+        useStore.setState({ tool: 'select', sel: all[at < 0 ? (k === '.' ? 0 : all.length - 1) : (at + (k === '.' ? 1 : all.length - 1)) % all.length] });
+        return;
+      }
+      if (onDrawing && k === 'enter' && useStore.getState().sel) {
+        e.preventDefault();
+        setPanel(true);
+        requestAnimationFrame(() => document.querySelector<HTMLElement>('aside input, aside select')?.focus());
+        return;
+      }
+      /* Tab is used for 2D/3D here, so Esc with nothing left to clear is the way out of the drawing */
+      if (onDrawing && k === 'escape' && !useStore.getState().sel && useStore.getState().tool === 'select') {
+        document.querySelector<HTMLElement>('aside button, aside input, .tools button')?.focus();
         return;
       }
       const t = TOOLS.find((x) => x[2]?.toLowerCase() === k);
@@ -162,7 +185,7 @@ export function Workspace({ view }: { view: string }) {
               {!panel && chosen && <button className="edit" onClick={() => setPanel(true)}>Change this {chosen}</button>}
             </div>
           </>
-        ) : view === 'fittings' ? <Fittings onSettings={() => setPanel(true)} /> : view === 'materials' ? <Materials onSettings={() => setPanel(true)} /> : <div className="page"><Help /></div>}
+        ) : view === 'fittings' ? <Fittings onSettings={() => setPanel(true)} /> : view === 'materials' ? <Materials onSettings={() => setPanel(true)} /> : view === 'backups' ? <div className="page"><Backups inProject /></div> : <div className="page"><Help /></div>}
         {panel && <aside aria-label="Details"><SidePanel selection={plan} onClose={() => setPanel(false)} /></aside>}
       </main>
       <BottomBar />
