@@ -29,6 +29,9 @@ jobs:
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - run: npm run e2e -- --trace off
+      # when a browser test fails, put what the page showed into the log
+      - if: failure()
+        run: find test-results -name error-context.md -exec cat {} + || true
       - uses: actions/upload-pages-artifact@v4
         if: github.ref == 'refs/heads/main'
         with:
