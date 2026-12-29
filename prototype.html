@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Ductwork planner</title>
+<meta name="claude:search" content="A ductwork layout planner and sheet metal fitting shop. Draw duct runs from a makeup air unit on a to-scale floor plan and it sizes them, checks air balance and lists material. Every elbow, square to round, reducer and branch is drawn in 3D with flat patterns, saved as DXF or PDF. White plan sheet, blue ducts. Also known as a ductulator, HVAC layout tool or fitting pattern developer.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#12171c);--ink:light-dark(#14191f,#eef2f5);--mut:light-dark(#55606b,#a5b1bc);--line:light-dark(#cdd3d9,#38434d);--grid:light-dark(#e9ecef,#1f272e);--soft:light-dark(#f1f2f3,#1c242b);--duct:light-dark(#1550b8,#6fa3ff);--fill:light-dark(#c5d8fa,#24427a);--fit:light-dark(#8fb2f0,#3a62ab);--fan:light-dark(#b3341c,#ff8d73);--on:light-dark(#fff,#0c1420)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Barlow,system-ui,sans-serif}
+.w{max-width:1320px;margin:auto;padding:0 16px}
+h1{font-size:32px;line-height:1.05;margin:0}h2{font-size:22px;line-height:1.2;margin:0 0 10px}h3{font-size:17px;margin:0 0 8px}p{margin:0 0 10px}
+button,input,select{font:inherit;font-size:16px;color:inherit;min-height:44px;border:1px solid var(--line);border-radius:4px;background:var(--bg);padding:0 12px}
+button{cursor:pointer;font-weight:600}button:hover{border-color:var(--duct)}button:disabled{opacity:.4;cursor:default}
+button[aria-pressed=true]{background:var(--duct);border-color:var(--duct);color:var(--on)}
+:focus-visible{outline:3px solid var(--duct);outline-offset:2px}
+input,select{width:100%}label{display:block;font-size:14px;font-weight:500;color:var(--mut)}label>*{color:var(--ink)}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;align-items:end}
+.mut{color:var(--mut);font-size:14px}[hidden]{display:none!important}
+nav{display:flex;gap:4px;border-bottom:2px solid var(--ink);margin-bottom:14px}nav a{padding:10px 16px;font-weight:600;color:var(--ink);text-decoration:none;border-radius:4px 4px 0 0}nav a[aria-current]{background:var(--ink);color:var(--bg)}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head><body>
+<style>
+header{display:flex;flex-wrap:wrap;gap:6px 20px;align-items:baseline;justify-content:space-between;padding-block:18px 12px}
+.bar{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:8px}.bar i{flex:1}
+#hint{min-height:24px;margin-bottom:8px}
+.main{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:20px;align-items:start}
+#box{overflow:auto;border:1px solid var(--line);max-height:76vh}
+svg{display:block;touch-action:none;user-select:none;-webkit-user-select:none}
+svg text{font-family:Barlow,sans-serif;font-weight:600;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-linejoin:round;pointer-events:none}
+aside>section{padding-bottom:18px;margin-bottom:18px;border-bottom:1px solid var(--line)}aside>section:last-child{border:0;margin:0}
+aside label{margin-bottom:10px}
+@media(max-width:900px){.main{grid-template-columns:minmax(0,1fr)}aside{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}aside>section{border:0;margin:0}}
+@media(max-width:560px){aside{grid-template-columns:minmax(0,1fr)}.bar button{flex:1 1 auto;padding:0 9px}.bar i{display:none}}
+</style>
+<div class="w">
+<header><h1>Ductwork planner</h1><span class="mut" id="stat" role="status">Opening your saved plan…</span></header>
+<nav aria-label="Views"><a href="#plan">Plan</a><a href="#fittings">Fittings</a><a href="#materials">Materials</a></nav>
+<div data-v="plan">
+<div class="bar" id="tools"></div>
+<p class="mut" id="hint"></p>
+<div class="main">
+<div><div id="box"><svg id="svg" role="img" aria-label="Floor plan with ductwork"></svg></div>
+<p class="mut" style="margin-top:8px" id="scale"></p></div>
+<aside>
+<section id="insp" aria-live="polite"></section>
+<section><h3>Building and duct rules</h3>
+<label>Job name<input id="job" maxlength="60" placeholder="Printed on the drawings"></label>
+<div class="two">
+<label>Length, ft<input id="s-w" type="number" min="10" max="600" inputmode="decimal"></label>
+<label>Width, ft<input id="s-h" type="number" min="10" max="600" inputmode="decimal"></label>
+<label>Duct shape<select id="s-shape"><option value="round">Round</option><option value="rect">Rectangular</option></select></label>
+<label>Tallest duct, in<input id="s-tall" type="number" min="6" max="60" inputmode="decimal"></label>
+<label>Friction, in. w.g. per 100 ft<input id="s-fr" type="number" min="0.02" max="0.5" step="0.01" inputmode="decimal"></label>
+<label>Fastest air, ft/min<input id="s-vel" type="number" min="300" max="4000" step="50" inputmode="decimal"></label>
+</div></section>
+</aside></div></div></div>
+<style>
+#res{background:var(--soft);margin-top:24px;padding-block:28px}
+#nums{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:20px;margin-bottom:20px}
+#nums b{display:block;font-size:34px;line-height:1.1}
+#warn{margin:0;padding-left:20px}#warn li{margin-bottom:4px}#warn.ok{list-style:none;padding:0}
+@media(max-width:760px){#nums{grid-template-columns:repeat(2,minmax(0,1fr))}#nums b{font-size:27px}}
+.low{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:40px;padding-block:32px 48px}
+@media(max-width:760px){.low{grid-template-columns:minmax(0,1fr)}}
+table{width:100%;border-collapse:collapse}td,th{text-align:left;padding:8px 8px 8px 0;border-bottom:1px solid var(--line);vertical-align:top}td:last-child,th:last-child{text-align:right;white-space:nowrap;padding-right:0}
+.hd{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:8px}.hd h2{margin:0}
+</style>
+<div id="res" data-v="plan"><div class="w"><div id="nums"></div><h3>Check these</h3><ul id="warn"></ul></div></div>
+<style>
+.fit{display:grid;grid-template-columns:270px minmax(0,1fr);gap:28px;align-items:start;padding-bottom:48px}
+.types{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-bottom:22px}.types button{font-size:14px;padding:6px 8px;line-height:1.2}
+.list{display:grid;gap:4px;margin-bottom:22px}.list button{display:flex;justify-content:space-between;gap:8px;text-align:left;align-items:center;font-size:14px;font-weight:500;line-height:1.25;padding:8px 10px}
+.flds{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px;align-items:end;margin:12px 0}
+.view{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);border:1px solid var(--line);margin:14px 0}.view>*+*{border-left:1px solid var(--line)}
+#v3{cursor:grab}.acts{display:flex;flex-wrap:wrap;gap:8px}.acts .go{background:var(--duct);border-color:var(--duct);color:var(--on)}
+#bad{color:var(--fan);font-weight:600}.key{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:32px;margin-top:22px}
+@media(max-width:900px){.fit{grid-template-columns:minmax(0,1fr);gap:10px}.types{grid-template-columns:repeat(3,minmax(0,1fr))}.side{order:2}.view{grid-template-columns:minmax(0,1fr)}.view>*+*{border-left:0;border-top:1px solid var(--line)}}
+@media(max-width:560px){.key{grid-template-columns:minmax(0,1fr)}.types{grid-template-columns:repeat(2,minmax(0,1fr))}}
+</style>
+<div class="w fit" data-v="fittings" hidden>
+<div class="side"><h3>Fittings on the plan</h3><div class="list" id="fplan"></div><h3>Extra fittings for this job</h3><div class="list" id="fshop"></div></div>
+<div><h3>Draw a new fitting</h3><div class="types" id="types" style="grid-template-columns:repeat(auto-fill,minmax(130px,1fr))"></div>
+<h2 id="fname"></h2><p class="mut" id="fsub"></p><div class="flds" id="flds"></div><p id="bad" role="alert"></p>
+<div class="view"><svg id="v3" role="img" aria-label="3D view of the fitting"></svg><svg id="v2" role="img" aria-label="Flat patterns" style="touch-action:auto"></svg></div>
+<p class="mut">Drag the 3D view to turn it. In the patterns, the solid line is the cut, the thin line is the finished size and the dashed lines are bends.</p>
+<div class="acts" id="acts"></div>
+<div class="key"><section><h3>Key measurements</h3><table><tbody id="kdim"></tbody></table></section><section id="ksta"></section></div>
+</div></div>
+<div class="w low" data-v="materials" hidden>
+<section><div class="hd"><h2>Material list</h2><button id="copy">Copy list</button></div><table><thead><tr><th>Item</th><th>Amount</th><th>Weight</th></tr></thead><tbody id="mat"></tbody></table>
+<div class="acts" style="margin-top:18px"><button id="pack" class="go">Job drawings (PDF)</button><button id="packd">All fitting patterns (DXF in a zip)</button></div><p class="mut" id="packs" role="status" style="margin-top:8px"></p></section>
+<section><h2>Sheet metal</h2>
+<div class="two"><label>Gauge, galvanized<select id="s-ga"><option>26</option><option>24</option><option>22</option><option>20</option><option>18</option></select></label><span></span><label>Seam allowance per edge, in<input id="s-seam" type="number" min="0" max="3" step="0.125"></label><label>End allowance, in<input id="s-end" type="number" min="0" max="6" step="0.125"></label></div>
+<p class="mut" style="margin-top:8px">Allowances are added outside the finished size on every pattern, with notched corners. Set both to 0 for butt-welded work.</p>
+<h2 style="margin-top:28px">Heat for the makeup air</h2>
+<div class="two"><label>Coldest outside, °C<input id="s-tout" type="number" min="-60" max="40"></label><label>Air off the unit, °C<input id="s-tin" type="number" min="-20" max="60"></label></div>
+<p style="margin-top:14px" id="heat"></p>
+<h2 style="margin-top:28px">What the numbers assume</h2>
+<p>Duct sizes use the standard friction formula for galvanized steel at sea level, then go up to the next stock size. Pressure covers duct, elbows and tees only. Add grilles, filters, louvre and hood from their data sheets.</p>
+<p>Straight duct is measured flat on the plan with fittings taken off, so add drops and risers. Weights leave out seams on straight duct, flanges, hangers and waste.</p>
+<p>Patterns are to finished inside size and ignore metal thickness and bend allowance. Cut one test piece before a batch. Have a mechanical contractor or engineer confirm the design, gas and code requirements.</p></section>
+</div>
+<script>
+{
+const $=i=>document.getElementById(i),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),f=n=>Math.round(n).toLocaleString('en-CA');
+const NAME={unit:'Makeup air unit',out:'Air outlet',fan:'Exhaust fan'};
+const D=(x1,y1,x2,y2)=>({x1,y1,x2,y2}),I=(t,x,y,cfm,name='')=>({t,x,y,cfm,name}),R=(x,y,w,h,name)=>({x,y,w,h,name});
+const SET={w:80,h:50,shape:'round',tall:14,fr:.08,vel:1200,tout:-35,tin:18,seam:.5,end:1,ga:'24'};
+const sample=()=>({sample:true,set:{...SET},rooms:[R(40,30,24,20,'Wash bay'),R(64,30,16,20,'Office')],
+ ducts:[D(4,16,72,16),D(72,16,72,38),...[20,38,56].flatMap(x=>[D(x,16,x,7),D(x,16,x,25)])],
+ items:[{...I('unit',4,16,4000),open:'30x20'},...[20,38,56].flatMap(x=>[I('out',x,7,600),I('out',x,25,600)]),I('out',72,38,400),I('fan',52,46,2200,'Wash bay'),I('fan',10,45,1600,'Welding')]});
+const num=(v,d,a=-1e4,b=1e6)=>v!==''&&v!=null&&isFinite(v)?Math.min(b,Math.max(a,+v)):d;
+/* ---- fitting shop: each type builds flat pieces (inches) and a 3D shell ---- */
+const LB={26:.906,24:1.156,22:1.406,20:1.656,18:2.156},PI=Math.PI,rad=a=>a*PI/180;
+const inch=v=>{const n=Math.round(Math.abs(v)*16),w=Math.floor(n/16);let a=n%16,b=16;while(a&&a%2===0){a/=2;b/=2}return(v<0&&n?'-':'')+(w||!a?w:'')+(a?(w?' ':'')+a+'/'+b:'')+'"'};
+const need=(ok,t)=>{if(!ok)throw Error(t)};
+/* runs: chains of points sharing end points, each with its own allowance, anticlockwise */
+const poly=(...runs)=>{const pts=[],al=[];for(const[r,a]of runs)for(let i=0;i<r.length-1;i++)if(Math.hypot(r[i+1][0]-r[i][0],r[i+1][1]-r[i][1])>1e-6){pts.push(r[i]);al.push(a)}return{pts,al}};
+function grow(pts,al){const n=pts.length,U=pts.map((p,i)=>{const q=pts[(i+1)%n],l=Math.hypot(q[0]-p[0],q[1]-p[1]);return[(q[0]-p[0])/l,(q[1]-p[1])/l]}),o=[];
+ pts.forEach((p,i)=>{const j=(i+n-1)%n,u=U[j],v=U[i],a=al[j],b=al[i],c=u[0]*v[1]-u[1]*v[0],P1=[p[0]+u[1]*a,p[1]-u[0]*a],P2=[p[0]+v[1]*b,p[1]-v[0]*b];
+  if(c>.57&&a&&b)o.push(P1,p,P2);
+  else if(Math.abs(c)<.02){o.push(P1);if(Math.abs(a-b)>1e-9)o.push(P2)}
+  else{const t=((P2[0]-P1[0])*v[1]-(P2[1]-P1[1])*v[0])/c;o.push([P1[0]+u[0]*t,P1[1]+u[1]*t])}});return o}
+const shoe2=p=>Math.abs(p.reduce((s,a,i)=>{const b=p[(i+1)%p.length];return s+a[0]*b[1]-a[1]*b[0]},0)/2);
+const loft=(R,open)=>R.slice(1).flatMap((b,i)=>{const a=R[i];return a.map((p,j)=>{const k=(j+1)%a.length;return[p,a[k],b[k],b[j]]})});
+const ring=(n,fn)=>Array.from({length:n},(_,i)=>fn(2*PI*i/n)),d3=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
+/* triangulation: walk a strip of triangles between bottom (b) and top (t) lines and lay it flat */
+function develop(b,t,steps){let p=[0,0],q=[0,d3(b,t)];const B=[p],T=[q],bends=[];
+ steps.forEach(([w,z,arc],i)=>{const l=Math.hypot(q[0]-p[0],q[1]-p[1]),u=[(q[0]-p[0])/l,(q[1]-p[1])/l],e=w==='b'?(arc??d3(z,b)):d3(z,b),f=w==='t'?(arc??d3(z,t)):d3(z,t),a=(e*e-f*f+l*l)/(2*l),h=Math.sqrt(Math.max(0,e*e-a*a)),n=[p[0]+u[0]*a+u[1]*h,p[1]+u[1]*a-u[0]*h];
+  if(w==='b'){p=n;b=z;B.push(n)}else{q=n;t=z;T.push(n)}if(i<steps.length-1)bends.push([p,q])});
+ const m=B[B.length-1],g=Math.atan2(m[1],m[0]),R=([x,y])=>[x*Math.cos(g)+y*Math.sin(g),y*Math.cos(g)-x*Math.sin(g)];return{B:B.map(R),T:T.map(R),bends:bends.map(z=>z.map(R))}}
+const strip=(v,s,e,name,qty,bend)=>({name,qty,...poly([v.B,e[0]],[[v.B.at(-1),v.T.at(-1)],s],[[...v.T].reverse(),e[1]],[[v.T[0],v.B[0]],s]),bends:bend?v.bends:[]});
+const rects=(w,h,s,e,bx=[])=>({...poly([[[0,0],[w,0]],e],[[[w,0],[w,h]],s],[[[w,h],[0,h]],e],[[[0,h],[0,0]],s]),bends:bx.map(x=>[[x,0],[x,h]])});
+const TY={
+ s2r:{n:'Square to round',f:[['W','Square width',20,1],['H','Square height',14,1],['D','Round diameter',14,1],['L','Length',14],['ox','Offset sideways',0],['oy','Offset up',0],['n','Bends per corner',6],['pc','Pieces (1 or 2)',2]],
+  b({W,H,D,L,ox,oy,n,pc},s,e){need(W>0&&H>0&&D>0&&L>0,'Sizes and length must be more than 0.');n=Math.min(16,Math.max(2,Math.round(n)));
+   const r=D/2,A=i=>[ox+r*Math.cos(i*PI/2/n),oy+r*Math.sin(i*PI/2/n),L],c=[[W/2,H/2,0],[-W/2,H/2,0],[-W/2,-H/2,0],[W/2,-H/2,0]],M=[[W/2,0,0],[-W/2,0,0]],arc=r*PI/2/n;
+   const st=(q0,q1,end)=>{const o=[];for(let q=q0;q<q1;q++){o.push(['b',c[q]]);for(let i=1;i<=n;i++)o.push(['t',A(q*n+i),arc])}o.push(['b',end]);return o};
+   const one=pc<2,off=ox||oy,P=one?[strip(develop(M[0],A(0),st(0,4,M[0])),s,[e,e],'Body',1,1)]:off?[strip(develop(M[0],A(0),st(0,2,M[1])),s,[e,e],'Half, top side',1,1),strip(develop(M[1],A(2*n),st(2,4,M[0])),s,[e,e],'Half, bottom side',1,1)]:[strip(develop(M[0],A(0),st(0,2,M[1])),s,[e,e],'Half',2,1)];
+   const F=[];for(let q=0;q<4;q++){for(let i=0;i<n;i++)F.push([c[q],A(q*n+i),A(q*n+i+1)]);F.push([c[q],c[(q+1)%4],A((q+1)*n)])}
+   const sta=[];(off?[0,1,2,3]:[0]).forEach(q=>{for(let i=0;i<=n;i++)sta.push([`Corner ${'ABCD'[q]} to round point ${i+1}`,inch(d3(c[q],A(q*n+i)))])});
+   return{P,F,K:[['Square end',inch(W)+' × '+inch(H)],['Round end',inch(D)+' dia.'],['Length',inch(L)],['Offset',off?inch(ox)+' side, '+inch(oy)+' up':'Centred'],['Seam length',inch(d3(M[0],A(0)))],['Round-end spacing',inch(arc)]],S:['True line lengths',sta],M:[[[0,0,0],W+'×'+H],[[ox,oy,L],D+'" dia.']]}}},
+ relb:{n:'Round elbow',f:[['D','Diameter',14,1],['a','Angle, degrees',90],['R','Centreline radius',21],['g','Pieces (gores)',5]],
+  b({D,a,R,g},s,e){g=Math.round(g);need(D>0&&a>0&&a<=180,'Angle must be between 1 and 180.');need(g>=2&&g<=12,'Use 2 to 12 pieces.');need(R>=D/2,'Centreline radius must be at least half the diameter.');const al=rad(a)/(g-1),t=Math.tan(al/2),r=D/2,N=72,h=i=>t*(R-r*Math.cos(2*PI*i/N)),x=i=>PI*D*i/N,I=[...Array(N+1).keys()];need(al<PI*.95,'Add more pieces for this angle.');
+   const top=I.map(i=>[x(i),h(i)]),P=[{name:'End gore',qty:2,...poly([[[0,0],[PI*D,0]],e],[[[PI*D,0],top[N]],s],[[...top].reverse(),s],[[top[0],[0,0]],s])}];if(g>2)P.push({name:'Middle gore',qty:g-2,...poly([I.map(i=>[x(i),-h(i)]),s],[[[PI*D,-h(N)],top[N]],s],[[...top].reverse(),s],[[top[0],[0,-h(0)]],s])});
+   const at=[0,...Array.from({length:g-1},(_,i)=>al*(i+.5)),rad(a)],F=loft(at.map((p,i)=>ring(36,q=>{const k=(R-r*Math.cos(q))/(i&&i<at.length-1?Math.cos(al/2):1);return[k*Math.cos(p),k*Math.sin(p),r*Math.sin(q)]})));
+   return{P,F,K:[['Diameter',inch(D)],['Angle',a+'°'],['Centreline radius',inch(R)],['Throat radius',inch(R-r)],['Stretch-out',inch(PI*D)],['Middle gore at throat',inch(2*h(0))],['Middle gore at heel',inch(2*h(N/2))],['Mitre angle',+(al*90/PI).toFixed(2)+'°']],S:['Gore layout, from the throat seam',Array.from({length:13},(_,i)=>[inch(x(i*6))+' along',inch(h(i*6))+' from centre'])],M:[[[R,0,0],D+'" dia.'],[[R*Math.cos(rad(a)),R*Math.sin(rad(a)),0],D+'" dia.']]}}},
+ belb:{n:'Square elbow',f:[['W','Width (in the turn)',20,1],['H','Height',14,1],['a','Angle, degrees',90],['T','Throat radius',10]],
+  b({W,H,a,T},s,e){need(W>0&&H>0&&a>0&&a<=180&&T>=0,'Check the sizes. Angle runs from 1 to 180.');const A=rad(a),N=Math.max(8,Math.ceil(a/3)),I=[...Array(N+1).keys()],pt=(q,i)=>[q*Math.cos(A*i/N),q*Math.sin(A*i/N)],o=I.map(i=>pt(T+W,i)),n=I.map(i=>pt(T,i));
+   const P=[{name:'Cheek',qty:2,...poly([o,s],[[o[N],n[N]],e],[[...n].reverse(),s],[[n[0],o[0]],e])},{name:'Heel wrapper',qty:1,...rects((T+W)*A,H,e,s)}];if(T>0)P.push({name:'Throat wrapper',qty:1,...rects(T*A,H,e,s)});
+   const F=[];for(let i=0;i<N;i++){const q=[n[i],o[i],o[i+1],n[i+1]];F.push(q.map(z=>[...z,0]),q.map(z=>[...z,H]),[[...o[i],0],[...o[i+1],0],[...o[i+1],H],[...o[i],H]]);if(T>0)F.push([[...n[i],0],[...n[i+1],0],[...n[i+1],H],[...n[i],H]])}
+   const c=T+W/2;return{P,F,K:[['Duct size',inch(W)+' × '+inch(H)],['Angle',a+'°'],['Throat radius',inch(T)],['Heel radius',inch(T+W)],['Heel length',inch((T+W)*A)],['Throat length',inch(T*A)],['Turning vanes',T<W/2?'Recommended: tight throat':'Not usually needed']],M:[[[c,0,H/2],W+'×'+H],[[c*Math.cos(A),c*Math.sin(A),H/2],W+'×'+H]]}}},
+ cone:{n:'Round reducer',f:[['A','Inlet diameter',18,1],['B','Outlet diameter',14,1],['L','Length',12],['ox','Offset',0]],
+  b({A,B,L,ox},s,e){need(A>0&&B>0&&L>0,'Sizes and length must be more than 0.');const a=A/2,b=B/2,N=48,p=i=>[a*Math.cos(2*PI*i/N),a*Math.sin(2*PI*i/N),0],q=i=>[ox+b*Math.cos(2*PI*i/N),b*Math.sin(2*PI*i/N),L];let P;
+   if(ox){const st=[];for(let i=1;i<=N;i++)st.push(['b',p(i),PI*A/N],['t',q(i),PI*B/N]);P=[strip(develop(p(0),q(0),st),s,[e,e],'Body',1,0)]}
+   else if(Math.abs(A-B)<1e-6)P=[{name:'Body',qty:1,...rects(PI*A,L,s,e)}];
+   else{const D=Math.max(a,b),d=Math.min(a,b),sl=Math.hypot(L,D-d),R=sl*D/(D-d),w=2*PI*D/R,k=72,z=(r,i)=>{const t=-PI/2-w/2+w*i/k;return[r*Math.cos(t),r*Math.sin(t)]},I=[...Array(k+1).keys()],o=I.map(i=>z(R,i)),n=I.map(i=>z(R-sl,i));P=[{name:'Body',qty:1,...poly([o,e],[[o[k],n[k]],s],[[...n].reverse(),e],[[n[0],o[0]],s])}]}
+   return{P,F:loft([ring(36,t=>[a*Math.cos(t),a*Math.sin(t),0]),ring(36,t=>[ox+b*Math.cos(t),b*Math.sin(t),L])]),K:[['Diameters',inch(A)+' to '+inch(B)],['Length',inch(L)],['Offset',ox?inch(ox):'Centred'],['Seam length',inch(d3(p(0),q(0)))],['Edge lengths',inch(PI*A)+' and '+inch(PI*B)]],M:[[[0,0,0],A+'" dia.'],[[ox,0,L],B+'" dia.']]}}},
+ rr:{n:'Square transition',f:[['W','Inlet width',20,1],['H','Inlet height',14,1],['W2','Outlet width',14,1],['H2','Outlet height',12,1],['L','Length',14],['ox','Offset sideways',0],['oy','Offset up',0]],
+  b({W,H,W2,H2,L,ox,oy},s,e){need(W>0&&H>0&&W2>0&&H2>0&&L>0,'Sizes and length must be more than 0.');
+   const t=(name,a,b,sh,h)=>({name,qty:1,k:[a,b,Math.abs(sh),h].map(v=>v.toFixed(4)).join(),...poly([[[0,0],[a,0]],e],[[[a,0],[a/2+sh+b/2,h]],s],[[[a/2+sh+b/2,h],[a/2+sh-b/2,h]],e],[[[a/2+sh-b/2,h],[0,0]],s])}),
+    P0=[t('Top',W,W2,ox,Math.hypot(L,H2/2+oy-H/2)),t('Bottom',W,W2,ox,Math.hypot(L,H/2-H2/2+oy)),t('Right side',H,H2,oy,Math.hypot(L,W2/2+ox-W/2)),t('Left side',H,H2,oy,Math.hypot(L,W/2-W2/2+ox))],P=[];
+   for(const q of P0){const m=P.find(z=>z.k===q.k);if(m){m.qty++;m.name+=' / '+q.name.toLowerCase()}else P.push(q)}
+   const c=(w,h,x,y,z)=>[[x+w/2,y+h/2,z],[x-w/2,y+h/2,z],[x-w/2,y-h/2,z],[x+w/2,y-h/2,z]];return{P,F:loft([c(W,H,0,0,0),c(W2,H2,ox,oy,L)]),K:[['Sizes',W+'×'+H+'" to '+W2+'×'+H2+'"'],['Length',inch(L)],['Offset',ox||oy?inch(ox)+' side, '+inch(oy)+' up':'Centred']],M:[[[0,0,0],W+'×'+H],[[ox,oy,L],W2+'×'+H2]]}}},
+ tap:{n:'Round branch',f:[['D','Main diameter',18,1],['d','Branch diameter',12,1],['a','Angle, degrees',90],['L','Branch length',6]],
+  b({D,d,a,L},s,e){need(D>0&&d>0&&d<=D,'The branch cannot be bigger than the main.');need(a>=30&&a<=90,'Use an angle from 30 to 90.');const R=D/2,r=d/2,B=rad(a),N=72,I=[...Array(N+1).keys()],C=Math.cos(B),S=Math.sin(B),
+   sf=t=>(Math.sqrt(Math.max(0,R*R-(r*Math.sin(t))**2))-r*Math.cos(t)*C)/S,end=R/S+L,ph=i=>PI+2*PI*i/N,len=I.map(i=>end-sf(ph(i)));need(L>0&&Math.min(...len)>.25,'Make the branch longer.');
+   const w=PI*d,cut=I.map(i=>[w*i/N,-len[i]]),hole=I.slice(0,N).map(i=>{const t=ph(i);return[sf(t)*C-r*Math.cos(t)*S,R*Math.asin(Math.max(-1,Math.min(1,r*Math.sin(t)/R)))]});
+   const x=t=>[sf(t)*C-r*Math.cos(t)*S,r*Math.sin(t),sf(t)*S+r*Math.cos(t)*C],y=t=>[end*C-r*Math.cos(t)*S,r*Math.sin(t),end*S+r*Math.cos(t)*C],h=D*1.1,mm=z=>ring(36,t=>[z,R*Math.cos(t),R*Math.sin(t)]);
+   if(shoe2(hole)&&hole.reduce((q,p,i)=>{const b=hole[(i+1)%N];return q+p[0]*b[1]-p[1]*b[0]},0)<0)hole.reverse();
+   return{P:[{name:'Branch',qty:1,...poly([cut,s],[[cut[N],[w,0]],s],[[[w,0],[0,0]],e],[[[0,0],cut[0]],s])},{name:'Hole in main (layout)',qty:1,hole:1,pts:hole,al:hole.map(()=>0)}],F:[...loft([mm(-h),mm(-h/2),mm(0),mm(h/2),mm(h)]),...loft([ring(36,x),ring(36,y)])],
+    K:[['Main',inch(D)+' dia.'],['Branch',inch(d)+' dia.'],['Angle',a+'°'],['Branch length on centre',inch(L)],['Stretch-out',inch(w)],['Hole',inch(Math.max(...hole.map(p=>p[0]))-Math.min(...hole.map(p=>p[0])))+' along, '+inch(Math.max(...hole.map(p=>p[1]))*2)+' around']],S:['Branch layout, from the seam',Array.from({length:13},(_,i)=>[inch(w*i/12)+' along',inch(len[i*6])+' long'])],M:[[[h,0,0],D+'" dia.'],[[end*C,0,end*S],d+'" dia.']]}}},
+ shoe:{n:'Square branch',f:[['W','Width along main',12,1],['H','Height',12,1],['L','Length',12],['S','45° shoe',4]],
+  b({W,H,L,S},s,e){need(W>0&&H>0&&S>=0&&L>S,'Length must be more than the shoe.');const g=S?[[0,0],[W+S,0],[W,S],[W,L],[0,L]]:[[0,0],[W,0],[W,L],[0,L]],n=g.length,fr=S*Math.SQRT2+L-S,al=g.map((_,i)=>i===0||i===n-2?e:s),F=[g.map(p=>[p[0],0,p[1]]),g.map(p=>[p[0],H,p[1]])];g.forEach((p,i)=>{if(i&&i!==n-2){const q=g[(i+1)%n];F.push([[p[0],0,p[1]],[q[0],0,q[1]],[q[0],H,q[1]],[p[0],H,p[1]]])}});
+   const fp=rects(H,fr,s,e);if(S)fp.bends=[[[0,S*Math.SQRT2],[H,S*Math.SQRT2]]];return{P:[{name:'Cheek',qty:2,pts:g,al},{name:'Front, with 45° bend',qty:1,...fp},{name:'Back',qty:1,...rects(H,L,s,e)}],F,K:[['Branch',W+'×'+H+'"'],['Opening in main',inch(W+S)+' × '+inch(H)],['Length',inch(L)],['Shoe',inch(S)+' at 45°, facing the air']],M:[[[W/2,H/2,L],W+'×'+H]]}}},
+ pipe:{n:'Round pipe',f:[['D','Diameter',14,1],['L','Length',60]],b({D,L},s,e){need(D>0&&L>0,'Sizes must be more than 0.');return{P:[{name:'Body',qty:1,...rects(PI*D,L,s,e)}],F:loft([0,.25,.5,.75,1].map(z=>ring(36,t=>[D/2*Math.cos(t),D/2*Math.sin(t),L*z]))),K:[['Diameter',inch(D)],['Stretch-out',inch(PI*D)],['Length',inch(L)]],M:[[[0,0,L],D+'" dia.']]}}},
+ box:{n:'Square duct',f:[['W','Width',20,1],['H','Height',14,1],['L','Length',60]],b({W,H,L},s,e){need(W>0&&H>0&&L>0,'Sizes must be more than 0.');const c=z=>[[W/2,H/2,z],[-W/2,H/2,z],[-W/2,-H/2,z],[W/2,-H/2,z]];return{P:[{name:'Wrapper',qty:1,...rects(2*(W+H),L,s,e,[W,W+H,2*W+H])}],F:loft([0,.25,.5,.75,1].map(z=>c(L*z))),K:[['Size',W+'×'+H+'"'],['Length',inch(L)],['Stretch-out',inch(2*(W+H))]],M:[[[0,0,L],W+'×'+H]]}}}
+};
+const base=t=>Object.fromEntries(TY[t].f.map(q=>[q[0],q[2]]));
+function std(t,z){const o={...base(t),...z},big=(...v)=>Math.min(60,Math.max(12,2*Math.ceil(Math.max(...v.map(Math.abs)))));
+ if(t==='s2r')o.L=big(o.W-o.D,o.H-o.D);if(t==='cone')o.L=big(o.A-o.B);if(t==='rr')o.L=big(o.W-o.W2,o.H-o.H2);if(t==='relb')o.R=1.5*o.D;if(t==='belb')o.T=Math.round(o.W/2);if(t==='pipe'&&z.L==null)o.L=60;return o}
+function make(t,par,set){const r=TY[t].b({...base(t),...par},set.seam,set.end);for(const p of r.P){p.cut=grow(p.pts,p.al);const x=p.cut.map(q=>q[0]),y=p.cut.map(q=>q[1]);p.x=Math.min(...x);p.y=Math.min(...y);p.w=Math.max(...x)-p.x;p.h=Math.max(...y)-p.y;p.bends??=[]}need(r.P.every(p=>[p.w,p.h].every(isFinite)),'These sizes do not make a workable pattern.');r.area=r.P.reduce((a,p)=>a+(p.hole?0:shoe2(p.cut)*p.qty),0);return r}
+
+const LIM={w:[10,600],h:[10,600],tall:[6,60],fr:[.02,.5],vel:[300,4000],seam:[0,3],end:[0,6],tout:[-60,40],tin:[-20,60]};
+function clean(p){const s=p.set||{},o={sample:!!p.sample,job:String(p.job||''),set:{shape:s.shape==='rect'?'rect':'round',ga:LB[s.ga]?String(s.ga):SET.ga}};
+ for(const k in LIM)o.set[k]=num(s[k],SET[k],...LIM[k]);
+ o.rooms=(p.rooms||[]).map(r=>R(num(r.x,0),num(r.y,0),num(r.w,5),num(r.h,5),String(r.name||'')));
+ o.ducts=(p.ducts||[]).map(d=>({...D(num(d.x1,0),num(d.y1,0),num(d.x2,0),num(d.y2,0)),...(d.size?{size:String(d.size)}:{}),...(d.shape==='round'||d.shape==='rect'?{shape:d.shape}:{})}));
+ o.items=(p.items||[]).filter(i=>NAME[i.t]).map(i=>I(i.t,num(i.x,0),num(i.y,0),num(i.cfm,0,0),String(i.name||'')));
+ (p.items||[]).filter(i=>NAME[i.t]).forEach((i,n)=>{if(i.open)o.items[n].open=String(i.open)});
+ const nums=q=>Object.fromEntries(Object.entries(q||{}).filter(z=>typeof z[1]==='number'&&isFinite(z[1])));
+ o.shop=(p.shop||[]).filter(z=>TY[z.type]).map(z=>({type:z.type,name:String(z.name||''),qty:num(z.qty,1,1,999),par:nums(z.par)}));
+ o.fo=Object.fromEntries(Object.entries(p.fo||{}).map(([k,v])=>[k,nums(v)]));return o}
+
+/* sizing */
+const STOCK=[4,5,6,7,8,9,10,12,14,16,18,20,22,24,26,28,30,32,34,36,40,42,48,54,60,66,72,84,96];
+const eq=(a,b)=>1.3*(a*b)**.625/(a+b)**.25,fric=(q,d)=>.109136*q**1.9/d**5.02;
+const rnd=d=>({r:1,t:d+'"',de:d,area:Math.PI*d*d/576,w:d}),rec=(w,h)=>({h,t:w+'×'+h+'"',de:eq(w,h),area:w*h/144,w});
+function parse(s){const m=String(s).match(/^\s*(\d+(?:\.\d+)?)\s*"?\s*(?:[x×]\s*(\d+(?:\.\d+)?))?\s*"?\s*$/i);if(!m||+m[1]<2||+m[1]>200||m[2]&&(+m[2]<2||+m[2]>200))return null;return m[2]?rec(+m[1],+m[2]):rnd(+m[1])}
+function size(q,s){if(!q)return s.shape==='rect'?rec(6,6):rnd(4);
+ const need=(.109136*q**1.9/s.fr)**(1/5.02),ar=q/s.vel;
+ if(s.shape==='round'){const d=Math.max(need,Math.sqrt(ar*576/Math.PI));return rnd(STOCK.find(x=>x>=d-.05)||Math.ceil(d))}
+ const h=Math.min(s.tall,Math.max(6,Math.ceil(need/2)*2));let w=Math.max(6,Math.ceil(h/2)*2);while((eq(w,h)<need||w*h/144<ar)&&w<400)w+=2;return rec(w,h)}
+
+/* airflow: split ducts at every joint, walk out from the unit, add up the outlets */
+const on=(p,d)=>d.x1===d.x2?p.x===d.x1&&p.y>=Math.min(d.y1,d.y2)&&p.y<=Math.max(d.y1,d.y2):p.y===d.y1&&p.x>=Math.min(d.x1,d.x2)&&p.x<=Math.max(d.x1,d.x2);
+const key=p=>p.x+','+p.y,ends=d=>[{x:d.x1,y:d.y1},{x:d.x2,y:d.y2}];
+function calc(p){const pts=[...p.ducts.flatMap(ends),...p.items.filter(i=>i.t!=='fan')],N={},E=[],seen={};
+ p.ducts.forEach((d,di)=>{const u={};pts.filter(q=>on(q,d)).forEach(q=>u[key(q)]={x:q.x,y:q.y});
+  const l=Object.values(u).sort((a,b)=>a.x-b.x||a.y-b.y);
+  for(let i=1;i<l.length;i++){const a=l[i-1],b=l[i],k=key(a)+'|'+key(b);if(seen[k])continue;seen[k]=1;const e={a,b,di,len:Math.abs(a.x-b.x)+Math.abs(a.y-b.y),q:0};E.push(e);for(const z of[a,b])(N[key(z)]??={...z,es:[],own:0,kids:[]}).es.push(e)}});
+ for(const i of p.items)if(i.t!=='fan'){const n=N[key(i)]??={x:i.x,y:i.y,es:[],own:0,kids:[]};if(i.t==='unit')n.root=1;else{n.own+=i.cfm;n.out=1}}
+ const Q=Object.values(N).filter(n=>n.root);Q.forEach(n=>n.hit=1);let loop=0;
+ for(let i=0;i<Q.length;i++)for(const e of Q[i].es){if(e===Q[i].inn)continue;const m=N[key(e.a)===key(Q[i])?key(e.b):key(e.a)];if(m.hit){if(!e.used)loop=1;continue}m.hit=1;m.inn=e;m.par=Q[i];e.used=1;e.to=m;Q[i].kids.push(e);Q.push(m)}
+ for(let i=Q.length-1;i>=0;i--){const n=Q[i];n.sum=n.own+n.kids.reduce((s,e)=>s+e.q,0);if(n.inn)n.inn.q=n.sum}
+ for(const e of E){const o=p.ducts[e.di];e.s=(o.size&&parse(o.size))||size(e.q,o.shape?{...p.set,shape:o.shape}:p.set);e.v=e.q/e.s.area}
+ const fit={},add=t=>fit[t]=(fit[t]||0)+1,vert=e=>e.a.x===e.b.x,F={},shapes=[];let worst=0;
+ /* fittings: every joint becomes real pieces, and their lengths come off the straight duct */
+ const put=(type,z,label)=>{const q=F[label]??={type,label,z,par:{...std(type,z),...p.fo?.[label],...z},qty:0};q.qty++;return q};
+ const trans=(a,b)=>a.t===b.t?null:a.r&&b.r?put('cone',{A:a.w,B:b.w},`Round reducer, ${a.t} to ${b.t}`):!a.r&&!b.r?put('rr',{W:a.w,H:a.h,W2:b.w,H2:b.h},`Square transition, ${a.t} to ${b.t}`):a.r?put('s2r',{W:b.w,H:b.h,D:a.w},`Round to square, ${a.t} to ${b.t}`):put('s2r',{W:a.w,H:a.h,D:b.w},`Square to round, ${a.t} to ${b.t}`);
+ const dir=e=>{const f=e.from,t=e.end;return{x:Math.sign(t.x-f.x),y:Math.sign(t.y-f.y)}},open={};
+ for(const i of p.items)if(i.open&&i.t!=='fan'){const o=parse(i.open);if(o)open[key(i)]=o}
+ for(const e of E){const fwd=!e.to||key(e.to)===key(e.b);e.from=fwd?e.a:e.b;e.end=fwd?e.b:e.a;e.t0=e.t1=0;e.tr=[]}
+ const quad=(o,u,s0,s1,w0,w1)=>[[s0,w0],[s1,w1],[s1,-w1],[s0,-w0]].map(([s,w])=>({x:o.x+u.x*s-u.y*w/24,y:o.y+u.y*s+u.x*w/24}));
+ const start=(k,a,at)=>{const t=trans(a,k.s);k.t0=at;if(t){const L=t.par.L/12;k.tr.push({at,L,a:a.w,b:k.s.w,f:t.label});k.t0+=L}};
+ const later=[];
+ for(const n of Q){const e=n.inn,k=n.kids;
+  if(!e){n.dp=0;for(const c of k){if(open[key(n)])start(c,open[key(n)],2.5);else{c.t0=2.5;add('Unit connection, '+c.s.t)}}continue}
+  const turn=n.par.inn&&vert(n.par.inn)!==vert(e),u=dir(e);n.dp=n.par.dp+e.len*fric(e.q,e.s.de)/100+(turn?(n.par.kids.length>1?.6:.3)*(e.v/4005)**2:0);if(n.out)worst=Math.max(worst,n.dp);
+  if(!k.length){if(!n.out)add('End cap, '+e.s.t);else{const o=open[key(n)],t=o&&trans(e.s,o);if(t){e.t1=t.par.L/12;e.te={L:e.t1,a:e.s.w,b:o.w,f:t.label}}}continue}
+  if(k.length===1&&vert(k[0])!==vert(e)){const c=k[0],q=e.s.r?put('relb',{D:e.s.w},`Round elbow, ${e.s.t}`):put('belb',{W:e.s.w,H:e.s.h},`Square elbow, ${e.s.t}`),rc=(e.s.r?q.par.R:q.par.T+e.s.w/2)/12;e.t1=rc;start(c,e.s,rc);later.push({n,e,c,rc,f:q.label});continue}
+  const st=k.find(c=>vert(c)===vert(e)),br=k.filter(c=>c!==st),m=br.length?Math.max(...br.map(c=>c.s.w))/24+.25:0;
+  if(st)start(st,e.s,m);else add('End cap, '+e.s.t);if(m)shapes.push({p:quad(n,u,0,m,e.s.w,e.s.w)});
+  for(const c of br){const h=e.s.w/24;let q=null;if(e.s.r&&c.s.r)q=put('tap',{D:e.s.w,d:c.s.w},`Round branch, ${c.s.t} on ${e.s.t}`);else if(!e.s.r&&!c.s.r)q=put('shoe',{W:c.s.w,H:c.s.h},`Square branch, ${c.s.t}`);else if(c.s.r)q=put('pipe',{D:c.s.w,L:6},`Round collar on square duct, ${c.s.t}`);else add(`Square branch on round main, ${c.s.t} on ${e.s.t} (lay out on site)`);
+   const L=q?q.par.L/12:0;c.t0=h+L;if(q)c.tr.push({at:h,L,a:c.s.w,b:c.s.w,f:q.label})}}
+ for(const e of E){const u=dir(e),sum=e.t0+e.t1,g=Math.min(1,e.len*.98/(sum||1));e.g=g;e.tight=sum>e.len+.01;e.net=Math.max(0,e.len-sum);const w=e.s.w;
+  e.poly=quad(e.from,u,e.t0*g,e.len-e.t1*g,w,w);const m=(e.t0*g+e.len-e.t1*g)/2;e.mid={x:e.from.x+u.x*m,y:e.from.y+u.y*m};
+  for(const t of e.tr)shapes.push({f:t.f,p:quad(e.from,u,t.at*g,(t.at+t.L)*g,t.a,t.b)});if(e.te)shapes.push({f:e.te.f,p:quad(e.from,u,e.len-e.te.L*g,e.len,e.te.a,e.te.b)})}
+ for(const{n,e,c,rc,f}of later){const u=dir(e),v=dir(c),r1=rc*Math.min(e.g,c.g),w=e.s.w/24,o={x:n.x+(v.x-u.x)*r1,y:n.y+(v.y-u.y)*r1},arc=(r,b)=>Array.from({length:11},(_,i)=>{const t=(b?10-i:i)*PI/20;return{x:o.x+r*(u.x*Math.sin(t)-v.x*Math.cos(t)),y:o.y+r*(u.y*Math.sin(t)-v.y*Math.cos(t))}});
+  if(r1<rc-1e-6)for(const[q,d]of[[n,{x:-u.x,y:-u.y}],[n,v]])shapes.push({f,p:quad(q,d,0,r1,e.s.w,e.s.w)});shapes.push({f,p:[...arc(r1+w),...arc(Math.max(0,r1-w),1)]})}
+ return{E,N,fit,F,shapes,loop,worst}}
+
+/* state */
+let VIEW='plan',fsel=null,cur=null,P=clean(sample()),tool='sel',sel=null,zoom=1,drag=null,C,ready=false,db=null,hist=[JSON.stringify(P)],at=0,timer,saving=false,again=false;
+const TOOLS=[['sel','Select','Tap anything to change it. Drag to move it.'],['duct','Duct','Drag from the unit or an existing duct to where the air should go. It adds an elbow if it has to turn.'],['out','Outlet','Tap where air should come out. Near a duct, it snaps on.'],['unit','Makeup unit','Tap where the makeup air unit goes.'],['fan','Exhaust fan','Tap where a fan pulls air out of the building.'],['room','Room','Drag a box to mark a room.']];
+$('tools').innerHTML=TOOLS.map(t=>`<button data-t="${t[0]}">${t[1]}</button>`).join('')+'<i></i><button id="undo">Undo</button><button id="redo">Redo</button><button id="zo" aria-label="Zoom out">−</button><button id="zi" aria-label="Zoom in">+</button><button id="clear">Start empty</button>';
+const setTool=t=>{tool=t;document.querySelectorAll('[data-t]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.t===t));$('hint').textContent=TOOLS.find(x=>x[0]===t)[2];$('svg').style.cursor=t==='sel'?'default':'crosshair'};
+const say=t=>$('stat').textContent=t;
+async function save(){if(saving){again=true;return}const j=JSON.stringify(P);let ok=false;try{localStorage.setItem('duct-plan',j);ok=true}catch{}
+ if(!db){say(ok?'Saved in this browser only':'Not saved: this browser blocks storage');return}
+ saving=true;say('Saving…');try{await db.doc('plans/main').set({json:j});say('Saved')}catch{say(ok?'Could not save online. Kept in this browser.':'Could not save')}
+ saving=false;if(again){again=false;save()}}
+function commit(){const j=JSON.stringify(P);if(j===hist[at])return;P.sample=false;hist.length=at+1;hist.push(JSON.stringify(P));if(hist.length>100)hist.shift();at=hist.length-1;clearTimeout(timer);say('Saving…');timer=setTimeout(save,500);render()}
+function go(n){if(!hist[at+n])return;at+=n;P=JSON.parse(hist[at]);sel=fsel=null;if(cur?.src==='shop')cur=null;fill();render();panel();clearTimeout(timer);timer=setTimeout(save,500)}
+
+/* drawing */
+const pth=p=>'M'+p.map(q=>q.x.toFixed(3)+' '+q.y.toFixed(3)).join('L')+'Z';
+let raf=0;const draw=()=>{raf||=requestAnimationFrame(()=>{raf=0;render()})};
+function render(){C=calc(P);if(VIEW==='fittings')shop();results();$('undo').disabled=!at;$('redo').disabled=at>=hist.length-1;if(!$('box').clientWidth)return;const s=P.set,W=s.w+10,H=s.h+10,px=Math.max(260,$('box').clientWidth*zoom),k=px/W,fs=13/k,svg=$('svg');
+ svg.setAttribute('viewBox',`-5 -5 ${W} ${H}`);svg.setAttribute('width',px);svg.setAttribute('height',px*H/W);
+ const T=(x,y,t,o='')=>`<text x="${x}" y="${y}" font-size="${fs}" stroke-width="${3/k}" text-anchor="middle" ${o}>${esc(t)}</text>`,is=(a,i)=>sel&&sel.k===a&&sel.i===i,lw=1.5/k;let g='',gl='';
+ const st=s.w>200?10:5;for(let x=0;x<=s.w;x+=st)g+=`<path d="M${x} 0V${s.h}" stroke="var(--grid)" stroke-width="${1/k}"/>`;for(let y=0;y<=s.h;y+=st)g+=`<path d="M0 ${y}H${s.w}" stroke="var(--grid)" stroke-width="${1/k}"/>`;
+ P.rooms.forEach((r,i)=>{g+=`<rect data-k="rooms" data-i="${i}" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}" fill="var(--soft)" fill-opacity=".7" stroke="${is('rooms',i)?'var(--duct)':'var(--mut)'}" stroke-width="${(is('rooms',i)?4:2)/k}"/>`;gl+=T(r.x+r.w/2,r.y+fs*1.5,r.name||f(r.w*r.h)+' ft²','style="font-weight:500"')});
+ g+=`<rect x="0" y="0" width="${s.w}" height="${s.h}" fill="none" stroke="var(--ink)" stroke-width="${4/k}" pointer-events="none"/>`;
+ for(const e of C.E){const v=e.a.x===e.b.x,w=Math.max(e.s.w/12,5/k),bad=!e.used||!e.q,c=is('ducts',e.di)?'var(--ink)':bad||e.v>s.vel*1.02?'var(--fan)':'var(--duct)';
+  g+=`<path data-k="ducts" data-i="${e.di}" d="${pth(e.poly)}" fill="${bad?'var(--bg)':'var(--fill)'}" stroke="${c}" stroke-width="${is('ducts',e.di)?3/k:lw}" ${bad?`stroke-dasharray="${5/k}"`:''}/><path data-k="ducts" data-i="${e.di}" d="M${e.a.x} ${e.a.y}L${e.b.x} ${e.b.y}" stroke="transparent" stroke-width="${22/k}"/>`;
+  const t=e.s.t,mx=e.mid.x,my=e.mid.y,o=w/2+fs*.45;if(e.net*k>t.length*7+22)gl+=v?T(mx+o+fs*.75,my,t,`transform="rotate(-90 ${mx+o+fs*.75} ${my})"`):T(mx,my-o,t)}
+ C.shapes.forEach(q=>g+=`<path ${q.f?`data-f="${esc(q.f)}"`:''} d="${pth(q.p)}" fill="${q.f&&q.f===fsel?'var(--duct)':'var(--fit)'}" stroke="var(--duct)" stroke-width="${lw}"${q.f?' style="cursor:pointer"':''}/>`);
+ P.items.forEach((o,i)=>{const h=is('items',i),n=C.N[key(o)],off=o.t==='out'&&!(n&&n.hit),z=Math.max(o.t==='unit'?5:2,(o.t==='unit'?34:18)/k),col=o.t==='fan'||off?'var(--fan)':'var(--duct)',q=z*.35;
+  g+=`<g data-k="items" data-i="${i}"><rect x="${o.x-z/2-6/k}" y="${o.y-z/2-6/k}" width="${z+12/k}" height="${z+12/k}" fill="transparent"/>`+(o.t==='fan'?`<circle cx="${o.x}" cy="${o.y}" r="${z/2}" fill="var(--bg)" stroke="${col}" stroke-width="${(h?4:2)/k}"/>`+[0,120,240].map(a=>`<path d="M${o.x} ${o.y}q${q} ${-q*.2} ${q*.5} ${-q}q${-q*.7} 0 ${-q*.5} ${q}" fill="${col}" transform="rotate(${a} ${o.x} ${o.y})"/>`).join('')
+  :`<rect x="${o.x-z/2}" y="${o.y-z/2}" width="${z}" height="${z}" fill="${o.t==='unit'?'var(--duct)':'var(--bg)'}" stroke="${h?'var(--ink)':col}" stroke-width="${(h?4:2)/k}"/>`+(o.t==='out'?`<path d="M${o.x-z/2} ${o.y-z/2}l${z} ${z}m0 ${-z}l${-z} ${z}" stroke="${col}" stroke-width="${lw}"/>`:`<path d="M${o.x-z*.25} ${o.y}h${z*.45}m${-z*.18} ${-z*.18}l${z*.18} ${z*.18}l${-z*.18} ${z*.18}" fill="none" stroke="var(--on)" stroke-width="${2.5/k}"/>`))+'</g>';
+  gl+=T(Math.max(o.x,o.t==='unit'?1:-9),o.y+z/2+fs*1.25,f(o.cfm)+' CFM');if(o.name)gl+=T(o.x,o.y-z/2-fs*.5,o.name)});
+ if(sel&&sel.k==='ducts'&&P.ducts[sel.i])ends(P.ducts[sel.i]).forEach((p,i)=>gl+=`<circle data-h="${i}" cx="${p.x}" cy="${p.y}" r="${9/k}" fill="var(--bg)" stroke="var(--ink)" stroke-width="${3/k}"/>`);
+ if(drag&&drag.ghost)gl+=drag.ghost.map(d=>`<path d="M${d.x1} ${d.y1}L${d.x2} ${d.y2}" stroke="var(--duct)" stroke-opacity=".6" stroke-width="${8/k}" stroke-linecap="round"/>`+T((d.x1+d.x2)/2,(d.y1+d.y2)/2-fs*.7,Math.abs(d.x1-d.x2)+Math.abs(d.y1-d.y2)+' ft')).join('');
+ if(drag&&drag.box){const b=drag.box;gl+=`<rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" fill="none" stroke="var(--duct)" stroke-width="${3/k}"/>`+T(b.x+b.w/2,b.y+b.h/2,b.w+' × '+b.h+' ft')}
+ svg.innerHTML=g+gl;$('scale').textContent=`${s.w} × ${s.h} ft building. Grid squares are ${st} ft; everything snaps to half a foot.`+(P.sample?' This layout is an example: change it, or start empty.':'');}
+let MAT=[];
+function results(){const s=P.set,sum=t=>P.items.filter(i=>i.t===t).reduce((a,i)=>a+i.cfm,0),unit=sum('unit'),ex=sum('fan'),outs=P.items.filter(i=>i.t==='out'),live=outs.filter(o=>C.N[key(o)].hit),got=live.reduce((a,o)=>a+o.cfm,0),len=C.E.reduce((a,e)=>a+e.net,0);
+ $('nums').innerHTML=[[f(got)+' CFM','makeup air delivered'],[f(ex)+' CFM','exhausted'],[f(len)+' ft','of straight duct'],[C.worst.toFixed(2)+'"','w.g. duct pressure, worst outlet']].map(n=>`<div><b>${n[0]}</b>${n[1]}</div>`).join('');
+ const w=[],units=P.items.filter(i=>i.t==='unit').length;
+ if(!units)w.push('Place a makeup air unit so the ducts have a source.');
+ if(outs.length>live.length)w.push(`${outs.length-live.length} outlet${outs.length-live.length>1?'s are':' is'} not connected to the unit (shown in red).`);
+ if(units&&outs.length&&unit!==got)w.push(got>unit?`Outlets ask for ${f(got-unit)} CFM more than the unit delivers.`:`The unit has ${f(unit-got)} CFM not assigned to a connected outlet.`);
+ if(!ex)w.push('Add your exhaust fans to compare makeup air with exhaust.');else if(got<ex)w.push(`Makeup is ${f(ex-got)} CFM short of exhaust, so the building will pull in outside air through doors and cracks.`);
+ if(C.E.some(e=>!e.used||!e.q))w.push('Dashed ducts carry no air. Connect them, add an outlet, or delete them.');
+ const fast=C.E.filter(e=>e.v>s.vel*1.02);if(fast.length)w.push(`${fast.length} section${fast.length>1?'s run':' runs'} faster than ${f(s.vel)} ft/min, up to ${f(Math.max(...fast.map(e=>e.v)))}. Use a bigger size.`);
+ const tg=C.E.filter(e=>e.tight).length;if(tg)w.push(`${tg} section${tg>1?'s are':' is'} too short for the fittings on ${tg>1?'them':'it'}. Lengthen the run, or shorten the fitting in Fittings.`);
+ const badOpen=P.items.filter(i=>i.open&&!parse(i.open)).length;if(badOpen)w.push('An opening size could not be read. Type it like 14 or 20x12.');
+ if(C.loop)w.push('Two ducts form a loop, so airflow there is only a guess. Remove one link.');
+ $('warn').className=w.length?'':'ok';$('warn').innerHTML=(w.length?w:[`Everything is connected, and makeup ${got===ex?'matches':'covers'} exhaust${got>ex?' with '+f(got-ex)+' CFM to spare':''}.`]).map(x=>`<li>${x}</li>`).join('');
+ const by={},lb=LB[s.ga];let tot=0;C.E.forEach(e=>{const b=by[e.s.t]??={l:0,n:0,d:e.s.de,c:e.s.r?Math.PI*e.s.w/12:(e.s.w+e.s.h)/6};b.l+=e.net;b.n+=Math.ceil(e.net/5-.01)});
+ const wt=x=>{tot+=x*lb;return f(x*lb)+' lb'},built=jobFits();
+ MAT=[...Object.values(by).length?Object.entries(by).sort((a,b)=>b[1].d-a[1].d).map(([t,b])=>[t+' duct',`${+b.l.toFixed(1)} ft (${b.n} × 5 ft joints)`,wt(b.l*b.c)]):[],...built.map(q=>[q.label+(q.err?' (cannot be drawn: check its sizes)':''),q.qty,q.b?wt(q.b.area/144*q.qty):'']),...Object.entries(C.fit).sort().map(([t,n])=>[t,n,'']),...['out','unit','fan'].map(t=>[NAME[t],P.items.filter(i=>i.t===t).length,'']).filter(x=>x[1])];
+ if(tot)MAT.push(['Sheet metal total, '+s.ga+' ga',f(tot/lb)+' ft²',f(tot)+' lb']);
+ $('mat').innerHTML=MAT.map(m=>`<tr>${m.map(z=>`<td>${esc(z)}</td>`).join('')}</tr>`).join('')||'<tr><td colspan="3">Draw a duct to start the list.</td></tr>';
+ const dt=(s.tin-s.tout)*1.8;$('heat').textContent=dt>0&&got?`Warming ${f(got)} CFM from ${s.tout} °C to ${s.tin} °C takes about ${f(Math.round(1.08*got*dt/1000)*1000)} BTU/h of heat into the air.`:'No heating needed at these numbers.';
+ if(sel&&sel.k==='ducts'&&$('dinfo'))$('dinfo').innerHTML=dinfo()}
+const dinfo=()=>C.E.filter(e=>e.di===sel.i).map(e=>`<tr><td>${e.s.t}, ${+e.len.toFixed(1)} ft</td><td>${f(e.q)} CFM<br>${f(e.v)} ft/min</td></tr>`).join('');
+
+/* selected thing */
+function panel(){const el=$('insp'),o=sel&&P[sel.k][sel.i];
+ if(fsel&&C?.F[fsel]){const q=C.F[fsel];el.innerHTML=`<h3>${esc(q.label)}</h3><p class="mut">${q.qty} on the plan</p><button id="opn">Open drawing</button>`;$('opn').onclick=()=>{cur={src:'plan',label:fsel};location.hash='fittings'};return}
+ if(!o){el.innerHTML='<h3>Nothing selected</h3><p class="mut">Tap a duct, outlet, fan or room to change it.</p><button id="even">Split unit air evenly over outlets</button>';$('even').onclick=()=>{const u=P.items.filter(i=>i.t==='unit').reduce((a,i)=>a+i.cfm,0),l=P.items.filter(i=>i.t==='out');if(!u||!l.length)return;const b=Math.floor(u/l.length);l.forEach((i,n)=>i.cfm=b+(n<u-b*l.length?1:0));commit()};return}
+ const nm=`<label>Name<input id="i-name" maxlength="40"></label>`,del='<button id="del">Delete</button>';
+ if(sel.k==='items')el.innerHTML=`<h3>${NAME[o.t]}</h3><label>Airflow, CFM<input id="i-cfm" type="number" min="0" step="50" inputmode="numeric"></label>${o.t!=='fan'?`<label>${o.t==='unit'?'Unit opening':'Grille or boot opening'}, in (14 or 20x12)<input id="i-open" placeholder="Same as the duct"></label>`:''}${nm}${del}`;
+ else if(sel.k==='rooms')el.innerHTML=`<h3>Room</h3>${nm}<div class="two"><label>Length, ft<input id="i-w" type="number" min="1" step="0.5"></label><label>Width, ft<input id="i-h" type="number" min="1" step="0.5"></label></div>${del}`;
+ else el.innerHTML=`<h3>Duct</h3><table><tbody id="dinfo">${dinfo()}</tbody></table><label style="margin-top:10px">Shape<select id="i-shape"><option value="">Same as the building</option><option value="round">Round</option><option value="rect">Rectangular</option></select></label><label>Force a size, in (14 or 20x12)<input id="i-size" placeholder="Automatic"></label><p class="mut">Drag an end circle to change the length.</p>${del}`;
+ for(const k of['cfm','name','w','h','size','open','shape']){const e=$('i-'+k);if(!e)continue;e.value=o[k]??'';
+  e.oninput=()=>{if(k==='name')o.name=e.value;else if(k==='shape'){if(e.value)o.shape=e.value;else delete o.shape}else if(k==='size'||k==='open'){const ok=!e.value||parse(e.value);e.setCustomValidity(ok?'':'Type a size like 14 or 20x12');if(!ok)return;if(e.value)o[k]=e.value;else delete o[k]}else{if(e.value===''||!isFinite(e.value))return;o[k]=Math.max(k==='cfm'?0:1,+e.value)}render()};
+  e.onchange=()=>{if(k==='size'||k==='open')e.reportValidity();else e.value=o[k]??'';commit()}}
+ $('del').onclick=remove}
+function remove(){if(!sel)return;P[sel.k].splice(sel.i,1);sel=null;commit();panel()}
+function fill(){for(const k in SET){const e=$('s-'+k);if(document.activeElement!==e)e.value=P.set[k]}$('s-tall').disabled=P.set.shape==='round';$('job').value=P.job}
+$('job').oninput=e=>P.job=e.target.value;$('job').onchange=()=>commit();
+for(const k in SET){const e=$('s-'+k);e.oninput=()=>{if(k==='shape'||k==='ga')P.set[k]=e.value;else{const v=+e.value,l=LIM[k];if(e.value===''||!(v>=l[0]&&v<=l[1]))return;P.set[k]=v}$('s-tall').disabled=P.set.shape==='round';render()};e.onchange=()=>{e.value=P.set[k];commit()}}
+
+/* pointer */
+const half=v=>Math.round(v*2)/2,inB=p=>({x:Math.min(P.set.w,Math.max(0,half(p.x))),y:Math.min(P.set.h,Math.max(0,half(p.y)))});
+const pos=e=>{const m=$('svg').getScreenCTM(),p=new DOMPoint(e.clientX,e.clientY).matrixTransform(m.inverse());return{x:p.x,y:p.y,r:14/m.a}};
+function snap(p,items=true,skip=[]){if(items){let b,bd=1e9;for(const i of P.items)if(i.t!=='fan'){const d=Math.max(Math.abs(i.x-p.x),Math.abs(i.y-p.y));if(d<Math.max(i.t==='unit'?2.5:1,p.r)&&d<bd){b=i;bd=d}}if(b)return{x:b.x,y:b.y}}
+ const q=inB(p);let b=q,bd=Math.max(1,p.r);P.ducts.forEach((d,i)=>{if(skip.includes(i))return;const c={x:Math.min(Math.max(q.x,Math.min(d.x1,d.x2)),Math.max(d.x1,d.x2)),y:Math.min(Math.max(q.y,Math.min(d.y1,d.y2)),Math.max(d.y1,d.y2))},z=Math.hypot(c.x-p.x,c.y-p.y);if(z<bd){bd=z;b=c}});return b}
+function route(a,b,ax){const v=P.ducts.find(d=>on(a,d));ax??=v?(v.x1===v.x2?'x':'y'):Math.abs(a.x-b.x)>=Math.abs(a.y-b.y)?'x':'y';if(a.x===b.x||a.y===b.y)return key(a)===key(b)?[]:[D(a.x,a.y,b.x,b.y)];const c=ax==='x'?{x:b.x,y:a.y}:{x:a.x,y:b.y};return[D(a.x,a.y,c.x,c.y),D(c.x,c.y,b.x,b.y)]}
+const svg=$('svg');
+svg.onpointerdown=e=>{if(!ready||e.button||drag)return;const p=pos(e);svg.setPointerCapture(e.pointerId);document.activeElement?.blur?.();
+ if(tool==='duct'){drag={a:snap(p),ghost:[]};return}
+ if(tool==='room'){drag={a:inB(p),room:1};return}
+ if(tool!=='sel'){const q=tool==='out'?snap(p,false):inB(p);P.items.push(I(tool,q.x,q.y,{unit:4000,out:500,fan:1500}[tool]));sel={k:'items',i:P.items.length-1};commit();panel();return}
+ const ft=e.target.dataset.f;if(ft){fsel=ft;sel=null;panel();render();return}fsel=null;
+ const h=e.target.dataset.h,t=e.target.closest('[data-k]');
+ if(h!=null){drag={end:+h,o:{...P.ducts[sel.i]}};return}
+ if(!t){sel=null;panel();render();const b=$('box');drag={pan:[e.clientX+b.scrollLeft,e.clientY+b.scrollTop]};return}
+ sel={k:t.dataset.k,i:+t.dataset.i};panel();render();drag={mv:p,from:JSON.stringify(P)}};
+svg.onpointermove=e=>{if(!drag)return;const p=pos(e);
+ if(drag.pan){$('box').scrollLeft=drag.pan[0]-e.clientX;$('box').scrollTop=drag.pan[1]-e.clientY;return}
+ if(drag.ghost)drag.ghost=route(drag.a,snap(p));
+ else if(drag.room){const q=inB(p),a=drag.a;drag.box={x:Math.min(a.x,q.x),y:Math.min(a.y,q.y),w:Math.abs(a.x-q.x),h:Math.abs(a.y-q.y)}}
+ else if(drag.end!=null){const d=P.ducts[sel.i],q=snap(p,true,[sel.i]),v=drag.o.x1===drag.o.x2,n=drag.end+1,m=3-n,val=v?q.y:q.x,c=v?'y':'x';if(val!==d[c+m])d[c+n]=val}
+ else if(drag.mv){let dx=half(p.x-drag.mv.x),dy=half(p.y-drag.mv.y);if(!drag.go&&!dx&&!dy)return;drag.go=1;P=JSON.parse(drag.from);const o=P[sel.k][sel.i];
+  if(sel.k==='rooms'){o.x=Math.min(Math.max(0,P.set.w-o.w),Math.max(0,o.x+dx));o.y=Math.min(Math.max(0,P.set.h-o.h),Math.max(0,o.y+dy))}
+  else if(sel.k==='items'){const old={x:o.x,y:o.y},at=o.t==='fan'?[]:P.ducts.map((d,i)=>i).filter(i=>ends(P.ducts[i]).some(z=>key(z)===key(old))),raw={x:o.x+dx,y:o.y+dy,r:p.r},q=o.t==='out'&&!at.length?snap(raw,false):inB(raw);
+   const extra=[];for(const i of at){const d=P.ducts[i],z=ends(d),far=key(z[0])===key(old)?z[1]:z[0],r=route(far,q,d.x1===d.x2?'y':'x').map(n=>d.size||d.shape?{...n,...(d.size&&{size:d.size}),...(d.shape&&{shape:d.shape})}:n);if(r.length){P.ducts[i]=r[0];if(r[1])extra.push(r[1])}}
+   P.ducts.push(...extra);o.x=q.x;o.y=q.y}
+  else{const v=o.x1===o.x2,c=v?'x':'y',set=new Set([sel.i]),touch=(a,b)=>ends(a).some(z=>on(z,b))||ends(b).some(z=>on(z,a));let n=0;
+   while(n!==set.size){n=set.size;P.ducts.forEach((d,i)=>{if((d.x1===d.x2)===v&&d[c+1]===o[c+1]&&[...set].some(j=>touch(P.ducts[j],d)))set.add(i)})}
+   const lim=v?P.set.w:P.set.h,g=Math.min(lim,Math.max(0,o[c+1]+(v?dx:dy)))-o[c+1],G=[...set].map(i=>({...P.ducts[i]}));
+   P.items.forEach(i=>{if(i.t!=='fan'&&G.some(d=>on(i,d)))i[c]+=g});
+   P.ducts.forEach((d,i)=>{if(set.has(i)){d[c+1]+=g;d[c+2]+=g}else if((d.x1===d.x2)!==v)ends(d).forEach((z,n)=>{if(G.some(q=>on(z,q)))d[c+(n+1)]+=g})});
+   }}
+ draw()};
+svg.onpointerup=()=>{const d=drag;drag=null;if(!d)return;
+ if(d.ghost&&d.ghost.length){P.ducts.push(...d.ghost);sel=null}
+ if(d.box&&d.box.w>=1&&d.box.h>=1){P.rooms.push(R(d.box.x,d.box.y,d.box.w,d.box.h,''));sel={k:'rooms',i:P.rooms.length-1};setTool('sel')}
+ if(d.mv&&d.go||d.end!=null)P.ducts=P.ducts.filter((q,i)=>i===sel.i&&sel.k==='ducts'||q.x1!==q.x2||q.y1!==q.y2);
+ if(d.mv&&d.go&&sel.k==='ducts'&&!P.ducts[sel.i])sel=null;
+ commit();if(!d.pan)panel();render()};
+svg.onpointercancel=()=>{drag=null;P=JSON.parse(hist[at]);sel=null;panel();render()};
+$('tools').onclick=e=>{const b=e.target.closest('button');if(!b||!ready)return;if(b.dataset.t)setTool(b.dataset.t);
+ else if(b.id==='undo')go(-1);else if(b.id==='redo')go(1);else if(b.id==='clear'){P={...P,sample:false,rooms:[],ducts:[],items:[],fo:{}};sel=null;commit();panel();setTool('unit')}
+ else{zoom=Math.min(5,Math.max(1,zoom*(b.id==='zi'?1.4:1/1.4)));render()}};
+addEventListener('keydown',e=>{if(!ready||drag||VIEW!=='plan'||/INPUT|SELECT/.test(e.target.tagName))return;const k=e.key.toLowerCase();if((k==='delete'||k==='backspace')&&sel){e.preventDefault();remove()}else if(k==='escape'){sel=null;setTool('sel');panel();render()}else if((e.ctrlKey||e.metaKey)&&k==='z'){e.preventDefault();go(e.shiftKey?1:-1)}else if((e.ctrlKey||e.metaKey)&&k==='y'){e.preventDefault();go(1)}});
+$('copy').onclick=async()=>{let t='Copied';try{await navigator.clipboard.writeText(MAT.map(m=>m.join('\t')).join('\n'))}catch{t='Copy was blocked'}$('copy').textContent=t;setTimeout(()=>$('copy').textContent='Copy list',1800)};
+let wide=0;const ro=new ResizeObserver(()=>{const w=$('box').clientWidth;if(Math.abs(w-wide)>1){wide=w;if(w)render()}});
+/* ---- fittings view, drawings and files ---- */
+let draft={type:'s2r',name:'',qty:1,par:std('s2r',{W:20,H:14,D:14})},yaw=-.6,pit=.5,dl=null;
+const FT=Object.keys(TY);
+$('types').innerHTML=FT.map(t=>`<button data-y="${t}">${TY[t].n}</button>`).join('');
+$('types').onclick=e=>{const t=e.target.dataset.y;if(!t)return;draft={type:t,name:'',qty:1,par:std(t,{})};cur={src:'new'};form();shop()};
+const get=()=>{if(cur?.src==='plan'&&C.F[cur.label])return C.F[cur.label];if(cur?.src==='shop'&&P.shop[cur.i])return P.shop[cur.i];cur={src:'new'};return draft};
+const title=q=>q.label||q.name||TY[q.type].n;
+const jobFits=()=>[...Object.values(C.F).sort((a,b)=>a.label<b.label?-1:1),...P.shop.map((q,i)=>({...q,label:q.name||TY[q.type].n+' '+(i+1)}))].map(q=>{try{return{...q,b:make(q.type,q.par,P.set)}}catch(x){return{...q,err:x.message}}});
+function lists(){const b=(on,t,n,a)=>`<button ${a} aria-pressed="${on}"><span>${esc(t)}</span><span>×${n}</span></button>`;
+ $('fplan').innerHTML=Object.values(C.F).map(q=>b(cur?.src==='plan'&&cur.label===q.label,q.label,q.qty,`data-p="${esc(q.label)}"`)).join('')||'<p class="mut">None yet. Elbows, transitions and branches show up here as you draw ducts.</p>';
+ $('fshop').innerHTML=P.shop.map((q,i)=>b(cur?.src==='shop'&&cur.i===i,q.name||TY[q.type].n+' '+(i+1),q.qty,`data-s="${i}"`)).join('')||'<p class="mut">Draw one and press Add to job.</p>'}
+$('fplan').onclick=e=>{const b=e.target.closest('[data-p]');if(b){cur={src:'plan',label:b.dataset.p};form();shop()}};
+$('fshop').onclick=e=>{const b=e.target.closest('[data-s]');if(b){cur={src:'shop',i:+b.dataset.s};form();shop()}};
+let formOf='';
+function form(){const q=get(),plan=cur.src==='plan';formOf=cur.src+(cur.label??cur.i??q.type);
+ $('flds').innerHTML=TY[q.type].f.map(([k,l,,z])=>`<label>${l}${/Angle|Pieces|Bends/.test(l)?'':', in'}<input id="p-${k}" type="number" step="any" value="${+q.par[k]}" ${plan&&z?'disabled title="Set by the plan"':''}></label>`).join('')+(plan?'':`<label>Name<input id="p-name" maxlength="50" value="${esc(q.name)}" placeholder="Optional"></label><label>How many<input id="p-qty" type="number" min="1" max="999" value="${+q.qty}"></label>`);
+ for(const[k,,,z]of TY[q.type].f){const e=$('p-'+k);e.oninput=()=>{if(e.value===''||!isFinite(e.value))return;const v=+e.value;if(cur.src==='plan')(P.fo[cur.label]??={})[k]=v;else get().par[k]=v;if(plan)C=calc(P);shop()};e.onchange=()=>{if(cur.src!=='new')commit()}}
+ if(!plan){$('p-name').oninput=e=>{get().name=e.target.value;shop()};$('p-qty').oninput=e=>{const v=Math.round(+e.target.value);if(v>=1&&v<1000){get().qty=v;shop()}};$('p-name').onchange=$('p-qty').onchange=()=>{if(cur.src!=='new')commit()}}
+ $('acts').innerHTML=(cur.src==='new'?'<button class="go" id="a-add">Add to job</button>':cur.src==='shop'?'<button id="a-del">Remove from job</button>':'<button id="a-std">Reset to standard</button><button id="a-cpy">Copy to change sizes</button>')+'<button id="a-dxf">Cut file (DXF in a zip)</button><button id="a-pdf">Shop drawing (PDF)</button><span class="mut" id="a-say" role="status" style="align-self:center"></span>';
+ if($('a-add'))$('a-add').onclick=()=>{P.shop.push(JSON.parse(JSON.stringify(draft)));cur={src:'shop',i:P.shop.length-1};commit();form();shop()};
+ if($('a-del'))$('a-del').onclick=()=>{P.shop.splice(cur.i,1);cur={src:'new'};commit();form();shop()};
+ if($('a-std'))$('a-std').onclick=()=>{delete P.fo[cur.label];commit();form();shop()};
+ if($('a-cpy'))$('a-cpy').onclick=()=>{const z=get();draft={type:z.type,name:'',qty:1,par:{...z.par}};cur={src:'new'};form();shop()};
+ const it=()=>{const z=get();return[{...z,label:title(z),b:make(z.type,z.par,P.set)}]};
+ $('a-dxf').onclick=()=>out($('a-say'),slug(title(get()))+'-patterns.zip',()=>zip(it().map(z=>[slug(z.label)+'.dxf',dxf(z.b)])));
+ $('a-pdf').onclick=()=>out($('a-say'),slug(title(get()))+'.pdf',()=>pdf(it().map(sheet)))}
+let B3=null;
+function shop(){if(VIEW!=='fittings')return;const q=get(),id=cur.src+(cur.label??cur.i??q.type);lists();if(id!==formOf)form();
+ $('fname').textContent=title(q);$('fsub').textContent=cur.src==='plan'?`${q.qty} on the plan. The sizes come from the plan; the rest is yours to set.`:cur.src==='shop'?`${q.qty} for this job.`:'New fitting, not in the job yet.';
+ document.querySelectorAll('[data-y]').forEach(b=>b.setAttribute('aria-pressed',cur.src==='new'&&b.dataset.y===q.type));
+ try{B3=make(q.type,q.par,P.set);$('bad').textContent=''}catch(x){B3=null;$('bad').textContent=x.message}
+ $('a-dxf').disabled=$('a-pdf').disabled=!B3;if($('a-add'))$('a-add').disabled=!B3;
+ const row=r=>r.map(z=>`<tr><td>${esc(z[0])}</td><td>${esc(z[1])}</td></tr>`).join('');
+ $('kdim').innerHTML=B3?row([...B3.K,...B3.P.filter(p=>!p.hole).map(p=>[`${p.name}, blank`,`${inch(p.w)} × ${inch(p.h)} (cut ${p.qty})`]),['Sheet metal',`${(B3.area/144).toFixed(1)} ft², ${(B3.area/144*LB[P.set.ga]).toFixed(1)} lb each`]]):'';
+ $('ksta').innerHTML=B3&&B3.S?`<h3>${B3.S[0]}</h3><table><tbody>${row(B3.S[1])}</tbody></table>`:'';
+ turn();const w=$('v2').clientWidth,h=Math.max(300,Math.min(520,w*.7));paint($('v2'),w,h,B3?flat(B3,w,h,13):[])}
+const turn=()=>{const w=$('v3').clientWidth,h=Math.max(280,Math.min(520,$('v2').clientWidth*.7));paint($('v3'),w,h,B3?iso(B3,w,h,13):[])};
+/* drawings are lists of lines and text, painted to the screen or to a PDF */
+const ST={cut:['var(--ink)',1.8],net:['var(--mut)',.7],bend:['var(--duct)',1,'6 4'],dim:['var(--mut)',.8],face:['#46535f',.5],room:['var(--mut)',1]};
+function paint(el,w,h,ops){if(!w)return;el.setAttribute('viewBox',`0 0 ${w} ${h}`);el.style.width='100%';el.setAttribute('height',h);
+ el.innerHTML=ops.map(o=>o.p?`<path d="M${o.p.map(q=>q[0].toFixed(1)+' '+q[1].toFixed(1)).join('L')}${o.z?'Z':''}" fill="${o.f!=null?`rgb(${[0,6,14].map(c=>Math.round(o.f*225+c)).join()})`:'none'}" stroke="${ST[o.s][0]}" stroke-width="${ST[o.s][1]}" ${ST[o.s][2]?`stroke-dasharray="${ST[o.s][2]}"`:''} stroke-linejoin="round"/>`:`<text x="${o.x}" y="${o.y}" font-size="${o.sz}" stroke-width="3" text-anchor="${o.a||'start'}" ${o.r?`transform="rotate(-90 ${o.x} ${o.y})"`:''}>${esc(o.t)}</text>`).join('')}
+function iso(b,w,h,fs){const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pit),sp=Math.sin(pit),pr=([x,y,z])=>{const a=x*cy-y*sy,q=x*sy+y*cy;return[a,-(z*cp+q*sp),q*cp-z*sp]};
+ const F=b.F.map(f=>f.map(pr)),all=F.flat(),x=all.map(p=>p[0]),y=all.map(p=>p[1]),x0=Math.min(...x),x1=Math.max(...x),y0=Math.min(...y),y1=Math.max(...y),m=fs*2.4,k=Math.min((w-2*m)/(x1-x0||1),(h-2*m)/(y1-y0||1)),X=p=>[w/2+(p[0]-(x0+x1)/2)*k,h/2+(p[1]-(y0+y1)/2)*k];
+ return[...F.map(f=>{const u=f[1].map((v,i)=>v-f[0][i]),v=f[f.length-1].map((z,i)=>z-f[0][i]),n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]],l=Math.hypot(...n)||1,s=Math.abs(n[0]*.35-n[1]*.75-n[2]*.55)/l;return{d:f.reduce((a,p)=>a+p[2],0)/f.length,p:f.map(X),z:1,s:'face',f:Math.min(1,.42+.55*s)}}).sort((a,c)=>c.d-a.d),...b.M.map(([p,t])=>{const q=X(pr(p));return{t,x:q[0],y:q[1]+fs*.35,sz:fs,a:'middle'}})]}
+function flat(b,w,h,fs){const L=fs*2.2,T=fs*2,Bm=fs*2,G=fs,pack=s=>{let x=G,y=G,row=0;const o=[];for(const p of b.P){const cw=Math.max(p.w*s+L,fs*.56*(p.name.length+8)+L),ch=p.h*s+T+Bm;if(x+cw>w-G&&x>G){x=G;y+=row;row=0}if(x+cw>w-G||y+ch>h)return null;o.push([x+L,y+T]);x+=cw+G;row=Math.max(row,ch+G*.4)}return o};
+ let lo=0,hi=200,at=null;for(let i=0;i<44;i++){const m=(lo+hi)/2,o=pack(m);if(o){lo=m;at=o}else hi=m}if(!at)return[];const s=lo,ops=[];
+ b.P.forEach((p,i)=>{const[x,y]=at[i],X=q=>[x+(q[0]-p.x)*s,y+(p.y+p.h-q[1])*s],W=p.w*s,H=p.h*s,line=(a,c)=>ops.push({p:[a,c],s:'dim'});
+  ops.push({p:p.cut.map(X),z:1,s:'cut'});if(p.al.some(Boolean))ops.push({p:p.pts.map(X),z:1,s:'net'});p.bends.forEach(l=>ops.push({p:l.map(X),s:'bend'}));
+  ops.push({t:p.name+(p.hole?'':`, cut ${p.qty}`),x,y:y-fs*.6,sz:fs});const yb=y+H+fs*.6,xl=x-fs*.6;line([x,yb],[x+W,yb]);line([x,yb-3],[x,yb+3]);line([x+W,yb-3],[x+W,yb+3]);line([xl,y],[xl,y+H]);line([xl-3,y],[xl+3,y]);line([xl-3,y+H],[xl+3,y+H]);
+  ops.push({t:inch(p.w),x:x+W/2,y:yb+fs*1.05,sz:fs*.92,a:'middle'},{t:inch(p.h),x:xl-fs*.35,y:y+H/2,sz:fs*.92,a:'middle',r:1})});return ops}
+/* PDF: letter, landscape */
+function sheet(q){const o=[],b=q.b,mv=(l,x,y)=>l.map(z=>z.p?{...z,p:z.p.map(p=>[p[0]+x,p[1]+y])}:{...z,x:z.x+x,y:z.y+y}),t=(s,x,y,sz=9,a)=>o.push({t:s,x,y,sz,a});
+ o.push({p:[[24,24],[768,24],[768,588],[24,588]],z:1,s:'cut'},{p:[[24,540],[768,540]],s:'cut'},{p:[[264,24],[264,540]],s:'dim'});
+ o.push(...mv(iso(b,232,190,9),28,30),...mv(flat(b,496,506,9),268,30));let y=236;
+ for(const[k,v]of[...b.K,...b.P.filter(p=>!p.hole).map(p=>[p.name+' blank',inch(p.w)+' × '+inch(p.h)])]){t(k,32,y,8);t(v,256,y,8,'end');y+=11.5}
+ if(b.S){y+=8;t(b.S[0],32,y,9);y+=12;const rows=Math.floor((534-y)/10),two=b.S[1].length>rows;b.S[1].slice(0,rows*(two?2:1)).forEach((r,i)=>{const c=Math.floor(i/rows),x=32+c*114,yy=y+(i%rows)*10,l=two?r[0].replace('Corner ','').replace(' to round point ',' to '):r[0];t(l,x,yy,7);t(r[1],x+(two?106:224),yy,7,'end')})}
+ t(q.label,34,558,14);t(`Make ${q.qty}`,34,576,10);t(P.job||'Ductwork job',500,556,10);t(`${P.set.ga} ga galvanized. Seams ${inch(P.set.seam)}, ends ${inch(P.set.end)}. Solid: cut. Thin: finished size. Dashed: bend.`,240,576,8);t(today(),760,556,9,'end');return o}
+const today=()=>new Date().toLocaleDateString('en-CA');
+function planSheet(){const o=[],s=P.set,k=Math.min(690/s.w,470/s.h),X=p=>[396-s.w*k/2+p.x*k,290-s.h*k/2+p.y*k],box=(x,y,w,h)=>[{x,y},{x:x+w,y},{x:x+w,y:y+h},{x,y:y+h}].map(X),t=(q,p,dx,dy,sz=7,a='middle',r)=>{const z=X(p);o.push({t:q,x:z[0]+dx,y:z[1]+dy,sz,a,r})};
+ P.rooms.forEach(r=>{o.push({p:box(r.x,r.y,r.w,r.h),z:1,s:'room',f:.93});t(r.name,{x:r.x+r.w/2,y:r.y},0,11,8)});o.push({p:box(0,0,s.w,s.h),z:1,s:'cut'});
+ C.E.forEach(e=>o.push({p:e.poly.map(X),z:1,s:'face',f:.86}));C.shapes.forEach(q=>o.push({p:q.p.map(X),z:1,s:'face',f:.68}));
+ C.E.forEach(e=>{const v=e.a.x===e.b.x,d=Math.max(e.s.w/24*k,2)+4;if(e.net*k>24)v?t(e.s.t,e.mid,d+5,0,7,'middle',1):t(e.s.t,e.mid,0,-d)});
+ P.items.forEach(i=>{const z=i.t==='unit'?5:2;o.push({p:box(i.x-z/2,i.y-z/2,z,z),z:1,s:'cut',f:i.t==='unit'?.55:1});t(`${NAME[i.t]==='Air outlet'?'':NAME[i.t]+' '}${f(i.cfm)} CFM`,i,0,z*k/2+9);if(i.name)t(i.name,i,0,-z*k/2-4)});
+ o.push({t:(P.job||'Ductwork job')+': duct plan',x:28,y:576,sz:14},{t:`${s.w} × ${s.h} ft. ${today()}. Not to a standard scale.`,x:764,y:576,sz:9,a:'end'});return o}
+function matSheets(){const pages=[];for(let i=0;i<MAT.length||!i;i+=36){const o=[{t:'Material list',x:36,y:48,sz:16}];MAT.slice(i,i+36).forEach((m,n)=>{const y=74+n*13.5;o.push({t:m[0],x:36,y,sz:9},{t:String(m[1]),x:600,y,sz:9,a:'end'},{t:String(m[2]),x:750,y,sz:9,a:'end'},{p:[[36,y+4],[750,y+4]],s:'dim'})});pages.push(o)}return pages}
+const HW=[...'fijlt.,\'|!I:;/ ()'],tw=(t,z)=>[...t].reduce((a,c)=>a+(HW.includes(c)?.28:/[A-Zmw×]/.test(c)?.7:.556),0)*z;
+function pdf(pages){const G={cut:[0,1.1],net:[.45,.4],bend:[.25,.5,1],dim:[.5,.4],face:[.35,.3],room:[.5,.5]},n=v=>(+v).toFixed(2),Y=y=>n(612-y),lat=t=>[...String(t).replace(/[−–]/g,'-')].map(c=>c.charCodeAt(0)<256&&c.length===1?c:'?').join('').replace(/[\\()]/g,'\\$&');
+ const body=pages.map(o=>o.map(q=>{if(q.p){const[g,w,d]=G[q.s];return`${g} G ${w} w ${d?'[4 3]':'[]'} 0 d ${q.f!=null?n(q.f)+' g ':''}${q.p.map((p,i)=>n(p[0])+' '+Y(p[1])+(i?' l':' m')).join(' ')} ${q.f!=null?'b':q.z?'s':'S'}`}
+  const wd=tw(q.t,q.sz),sh=q.a==='middle'?wd/2:q.a==='end'?wd:0;return`0 g BT /F1 ${q.sz} Tf ${q.r?`0 1 -1 0 ${n(q.x)} ${n(612-q.y-sh)}`:`1 0 0 1 ${n(q.x-sh)} ${Y(q.y)}`} Tm (${lat(q.t)}) Tj ET`}).join('\n'));
+ const ob=['<</Type/Catalog/Pages 2 0 R>>',`<</Type/Pages/Count ${pages.length}/Kids[${pages.map((_,i)=>4+i*2+' 0 R').join(' ')}]>>`,'<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>'];
+ body.forEach((s,i)=>ob.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 792 612]/Resources<</Font<</F1 3 0 R>>>>/Contents ${5+i*2} 0 R>>`,`<</Length ${s.length}>>\nstream\n${s}\nendstream`));
+ let d='%PDF-1.4\n';const off=ob.map((s,i)=>{const at=d.length;d+=`${i+1} 0 obj\n${s}\nendobj\n`;return at}),x=d.length;d+=`xref\n0 ${ob.length+1}\n0000000000 65535 f \n${off.map(v=>String(v).padStart(10,'0')+' 00000 n \n').join('')}trailer\n<</Size ${ob.length+1}/Root 1 0 R>>\nstartxref\n${x}\n%%EOF`;return Uint8Array.from(d,c=>c.charCodeAt(0))}
+/* DXF R12 in inches, full count of every piece, laid out without overlap */
+function dxf(b){const o=['0','SECTION','2','HEADER','9','$ACADVER','1','AC1009','9','$INSUNITS','70','1','0','ENDSEC','0','SECTION','2','TABLES','0','TABLE','2','LAYER','70','2','0','LAYER','2','CUT','70','0','62','7','6','CONTINUOUS','0','LAYER','2','BEND','70','0','62','1','6','CONTINUOUS','0','ENDTAB','0','ENDSEC','0','SECTION','2','ENTITIES'],v=z=>z.toFixed(4);let x=0,y=0,row=0;
+ for(const p of b.P)for(let i=0;i<p.qty;i++){if(x&&x+p.w>120){x=0;y+=row+1;row=0}const X=q=>[v(q[0]-p.x+x),v(q[1]-p.y+y)];
+  o.push('0','POLYLINE','8','CUT','66','1','70','1','10','0','20','0','30','0');p.cut.forEach(q=>{const[a,c]=X(q);o.push('0','VERTEX','8','CUT','10',a,'20',c,'30','0')});o.push('0','SEQEND','8','CUT');
+  for(const[m,n]of p.bends){const a=X(m),c=X(n);o.push('0','LINE','8','BEND','10',a[0],'20',a[1],'30','0','11',c[0],'21',c[1],'31','0')}x+=p.w+1;row=Math.max(row,p.h)}
+ o.push('0','ENDSEC','0','EOF');return o.join('\r\n')+'\r\n'}
+function zip(files){const te=new TextEncoder,crc=u=>{let c=-1;for(const b of u){c^=b;for(let i=0;i<8;i++)c=c>>>1^(c&1?0xEDB88320:0)}return~c>>>0},L=[],D=[];let at=0;
+ const h=(n,z)=>{const u=new Uint8Array(n),d=new DataView(u.buffer);z.forEach(([o,s,v])=>s===4?d.setUint32(o,v,true):d.setUint16(o,v,true));return u};
+ for(const[nm,t]of files){const n=te.encode(nm),u=te.encode(t),c=crc(u);L.push(h(30,[[0,4,0x04034b50],[4,2,20],[12,2,33],[14,4,c],[18,4,u.length],[22,4,u.length],[26,2,n.length]]),n,u);D.push(h(46,[[0,4,0x02014b50],[4,2,20],[6,2,20],[14,2,33],[16,4,c],[20,4,u.length],[24,4,u.length],[28,2,n.length],[42,4,at]]),n);at+=30+n.length+u.length}
+ const ds=D.reduce((a,u)=>a+u.length,0),all=[...L,...D,h(22,[[0,4,0x06054b50],[8,2,files.length],[10,2,files.length],[12,4,ds],[16,4,at]])],r=new Uint8Array(at+ds+22);let q=0;for(const u of all){r.set(u,q);q+=u.length}return r}
+const slug=t=>t.replace(/×/g,'x').replace(/"/g,'in').replace(/[^\w]+/g,'-').replace(/^-|-$/g,'').slice(0,80)||'fitting';
+async function out(el,name,fn){let data;try{data=fn()}catch(x){el.textContent=x.message;return}
+ if(!dl){el.textContent='Files can’t be saved from this view. Open the page in Claude in your browser or desktop app.';return}
+ try{await dl.save({filename:name,data});el.textContent='Saved '+name}catch(x){el.textContent=x?.code==='declined'?'Not saved':x?.code==='rate_limited'?'Finish the open save first, then try again.':'This app would not save the file. Try it in a web browser.'}}
+const names=l=>{const s={};return l.map(q=>{let n=slug(q.label);s[n]=(s[n]||0)+1;if(s[n]>1)n+='-'+s[n];return[n+(q.qty>1?'-make-'+q.qty:'')+'.dxf',dxf(q.b)]})};
+$('pack').onclick=()=>out($('packs'),slug(P.job||'ductwork')+'-drawings.pdf',()=>pdf([planSheet(),...matSheets(),...jobFits().filter(q=>q.b).map(sheet)]));
+$('packd').onclick=()=>out($('packs'),slug(P.job||'ductwork')+'-patterns.zip',()=>{const l=jobFits().filter(q=>q.b);if(!l.length)throw Error('No fittings in this job yet.');return zip(names(l))});
+let sp=null;$('v3').onpointerdown=e=>{sp=[e.clientX,e.clientY,yaw,pit];$('v3').setPointerCapture(e.pointerId)};$('v3').onpointermove=e=>{if(!sp)return;yaw=sp[2]+(e.clientX-sp[0])*.01;pit=Math.max(-1.5,Math.min(1.5,sp[3]+(e.clientY-sp[1])*.01));requestAnimationFrame(turn)};$('v3').onpointerup=$('v3').onpointercancel=()=>sp=null;
+const ro2=new ResizeObserver(()=>shop());ro2.observe($('acts'));
+function route2(){const h=location.hash.slice(1);VIEW=['fittings','materials'].includes(h)?h:'plan';document.querySelectorAll('[data-v]').forEach(e=>e.hidden=e.dataset.v!==VIEW);document.querySelectorAll('nav a').forEach(a=>a.getAttribute('href')==='#'+VIEW?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
+ if(VIEW==='fittings'){if(!cur){const k=Object.keys(C.F)[0];cur=k?{src:'plan',label:k}:{src:'new'}}form();shop()}else render()}
+addEventListener('hashchange',route2);
+(async()=>{try{dl=window.claude?.use?await claude.use('downloads'):null}catch{}})();
+Object.assign(window,{DP:{make,std,dxf,zip,pdf,sheet,planSheet,matSheets,jobFits,TY,C:()=>C,shoe2}});
+setTool('sel');fill();render();panel();route2();ro.observe($('box'));
+
+/* open the saved plan before allowing edits, so a slow load never overwrites it */
+(async()=>{let raw=null,late;const wait=new Promise(r=>late=setTimeout(()=>r('late'),10000));
+ const get=(async()=>{const d=window.claude?.use?await claude.use('db'):null;if(!d)return'none';const s=await d.doc('plans/main').get();if(s.metadata?.fromCache&&!s.exists)return'none';return{d,s}})().catch(()=>'none');
+ const r=await Promise.race([get,wait]);clearTimeout(late);
+ if(r.d){db=r.d;if(r.s.exists)raw=r.s.data().json}else try{raw=localStorage.getItem('duct-plan')}catch{}
+ try{if(raw)P=clean(JSON.parse(raw))}catch{}
+ hist=[JSON.stringify(P)];at=0;ready=true;say(db?(raw?'Saved plan opened':'Changes save automatically'):'Changes save in this browser only');fill();render();panel()})();
+}
+</script></body></html>
