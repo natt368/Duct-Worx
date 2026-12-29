@@ -63,10 +63,10 @@ describe('rooms', () => {
 });
 
 describe('old files', () => {
-  it('opens a version 1 file and saves it as version 2', () => {
+  it('opens a version 1 file and saves it as the current version', () => {
     const v1 = { ...job(), version: 1 };
     const p = readProject(JSON.stringify(v1));
-    expect(p.version).toBe(2);
+    expect(p.version).toBe(3);
     expect(readProject(writeProject(p))).toEqual(p);
   });
 });

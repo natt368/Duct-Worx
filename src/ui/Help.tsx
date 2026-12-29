@@ -11,6 +11,7 @@ export function Help() {
         <li>Choose Duct and drag from the unit to where the air should go. Type a length and press Enter for an exact run.</li>
         <li>Add outlets and exhaust fans. Sizes, airflow and fittings work themselves out.</li>
         <li>Set heights: the usual duct height is under Settings. A single duct, outlet or fan can have its own, and drops and risers are added for you.</li>
+        <li>To trace a floor plan, open Settings, add the picture or PDF, then press Set scale and tap two points a known distance apart.</li>
         <li>Press 3D to look at the job, turn it and tap parts to change them.</li>
         <li>Settings, at the top of every page, holds the building size, duct rules, gauge, seams and temperatures.</li>
         <li>Check the list at the bottom, then open Fittings for patterns and Materials for the list.</li>

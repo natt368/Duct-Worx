@@ -1,8 +1,10 @@
 import { calc } from '../core/calc';
-import { fittingSheet, materialSheets, planSheet } from '../core/draw';
-import { dxf } from '../core/dxf';
-import type { Fitting } from '../core/fittings';
+import { materialCsv } from '../core/csv';
+import { fittingSheet, materialSheets, metalSheet, planSheet, viewSheet } from '../core/draw';
+import { dxf, dxfShapes } from '../core/dxf';
+import type { Fitting, Pt2 } from '../core/fittings';
 import { safeName, slug } from '../core/format';
+import { nest } from '../core/nest';
 import { pdf } from '../core/pdf';
 import { jobFittings, materials, type JobFitting } from '../core/report';
 import { writeProject } from '../core/schema';
@@ -22,7 +24,8 @@ export function projectFile(p: Project): string {
 export function jobPdf(p: Project): string {
   const c = calc(p), date = today();
   const name = slug(p.name) + '-drawings.pdf';
-  download(name, pdf([planSheet(p, c, date), ...materialSheets(materials(p, c)), ...drawn(p).map((q) => fittingSheet(q, p, date))]), 'application/pdf');
+  const l = nest(jobFittings(p, c), p.settings.sheet);
+  download(name, pdf([planSheet(p, c, date), viewSheet(p, c, date), ...materialSheets(materials(p, c)), ...drawn(p).map((q) => fittingSheet(q, p, date)), ...l.sheets.map((_, i) => metalSheet(l, i, p.settings.gauge))]), 'application/pdf');
   return name;
 }
 
@@ -52,5 +55,24 @@ export function allDxf(p: Project): string {
   });
   const name = slug(p.name) + '-patterns.zip';
   download(name, zip(files), 'application/zip');
+  return name;
+}
+
+export function materialsCsv(p: Project): string {
+  const name = slug(p.name) + '-materials.csv';
+  download(name, materialCsv(materials(p, calc(p))), 'text/csv;charset=utf-8');
+  return name;
+}
+
+/** All sheets in one file, side by side with space between them. Only pieces are drawn, not the sheet edge. */
+export function sheetsDxf(p: Project): string {
+  const l = nest(jobFittings(p), p.settings.sheet);
+  if (!l.sheets.length) throw Error('No fittings in this job yet.');
+  const name = slug(p.name) + '-sheets.dxf';
+  const shapes = l.sheets.flatMap((sheet, i) => {
+    const at = ([x, y]: Pt2): Pt2 => [x + i * (l.length + 10), y];
+    return sheet.map((q) => ({ cut: q.cut.map(at), bends: q.bends.map((b) => b.map(at)) }));
+  });
+  download(name, dxfShapes(shapes), 'image/vnd.dxf');
   return name;
 }

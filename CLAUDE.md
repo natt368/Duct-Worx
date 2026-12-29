@@ -10,7 +10,7 @@ Read [`DUCT WORX.md`](DUCT%20WORX.md) before doing anything. It is the brief: de
 
 ## Status
 
-Phases 1 and 2 are built (2D, saving, rooms, heights, 3D), plus a design pass: one header on every screen, all job settings in one Settings panel. Waiting for the owner to try the live site before Phase 3.
+Phases 1 to 3 are built (2D, saving, rooms, heights, 3D, extra fittings, bend allowance, sheet layout, floor plan picture, job PDF with 3D view, CSV). Waiting for the owner to try the live site before Phase 4 (offline install, backups screen, speed and keyboard check, help page).
 
 Phase 1 went ahead on the prototype's defaults (24 ga, 0.5" seam, 1" end, plain-type name, github.io address). Questions 2 to 5 at the end of the brief are still open.
 

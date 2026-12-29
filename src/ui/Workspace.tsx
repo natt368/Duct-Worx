@@ -4,7 +4,7 @@ import { TEST_PIECE } from '../core/safety';
 import { STATE_TEXT } from '../storage/saver';
 import { saver, useStore, type Tool } from '../state/store';
 import { BottomBar } from './BottomBar';
-import { allDxf, jobPdf, projectFile } from './exports';
+import { allDxf, jobPdf, materialsCsv, projectFile, sheetsDxf } from './exports';
 import { Field } from './Field';
 import { Fittings } from './Fittings';
 import { Header } from './Header';
@@ -16,7 +16,7 @@ import { SidePanel, selectedName } from './SidePanel';
 import { Solid3D } from './Solid3D';
 import { useDismiss } from './useDismiss';
 
-const TOOLS: [Tool, string, string?][] = [
+const TOOLS: [Exclude<Tool, 'scale'>, string, string?][] = [
   ['select', 'Select', 'V'], ['room', 'Room', 'R'], ['opening', 'Wall opening'], ['duct', 'Duct', 'D'],
   ['out', 'Outlet', 'O'], ['unit', 'Makeup unit'], ['fan', 'Exhaust fan'], ['measure', 'Measure', 'M'],
 ];
@@ -100,6 +100,8 @@ export function Workspace({ view }: { view: string }) {
                   <button onClick={() => exporting(() => projectFile(project))}>Project file (.ductworx)</button>
                   <button onClick={() => exporting(() => jobPdf(project))}>Job drawings (PDF)</button>
                   <button onClick={() => exporting(() => allDxf(project))}>All fitting patterns (DXF)</button>
+                  <button onClick={() => exporting(() => sheetsDxf(project))}>Sheet layouts (DXF)</button>
+                  <button onClick={() => exporting(() => materialsCsv(project))}>Material list (CSV)</button>
                   <p className="mut">{TEST_PIECE}</p>
                 </div>
               )}

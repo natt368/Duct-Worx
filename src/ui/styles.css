@@ -119,6 +119,11 @@ svg text { font-family: Barlow, sans-serif; font-weight: 600; fill: var(--ink); 
 .tick::before { content: ''; width: 12px; height: 12px; border: 1.5px solid var(--mut); border-radius: 2px; }
 .tick[aria-pressed=true]::before { border-color: var(--duct); background: var(--duct) linear-gradient(var(--on), var(--on)) center / 6px 6px no-repeat; }
 .edit { position: absolute; right: 8px; top: 34px; }
+.check { display: flex; gap: 8px; align-items: center; margin: 0 0 10px; cursor: pointer; }
+.check input { width: 20px; min-height: 20px !important; height: 20px; margin: 0; flex: none; }
+.sheets { display: grid; gap: 10px; margin-bottom: 10px; }
+.sheets svg { width: 100%; height: auto; background: var(--sheet); border: 1px solid var(--line); border-radius: 4px; }
+.low h2.next { margin-top: 24px; }
 .exact { display: flex; gap: 6px; align-items: end; padding: 8px; background: var(--sheet); border: 1px solid var(--line); border-radius: 4px; box-shadow: 0 4px 14px #0003; }
 .exact label { font-size: 13px; }
 .exact input { display: block; width: 116px; }

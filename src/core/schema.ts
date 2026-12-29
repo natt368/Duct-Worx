@@ -5,11 +5,11 @@ import { ROOM_USES, newId, type Project, type Settings } from './types';
 
 export const DEFAULTS: Settings = {
   length: 94, width: 50, wallHeight: 16, shape: 'rect', maxDuctHeight: 14, friction: 0.05, maxVelocity: 1200,
-  ductElevation: 13, gauge: 24, seam: 0.5, end: 1, outsideTemp: -35, supplyTemp: 18, snap: 6,
+  ductElevation: 13, gauge: 24, seam: 0.5, end: 1, outsideTemp: -35, supplyTemp: 18, snap: 6, bendOn: false, kFactor: 0.45, bendRadius: 0.06, sheet: 120,
 };
 export const LIMITS: Record<string, [number, number]> = {
   length: [10, 600], width: [10, 600], wallHeight: [7, 60], maxDuctHeight: [6, 60], friction: [0.02, 0.5],
-  maxVelocity: [300, 4000], ductElevation: [0, 60], seam: [0, 3], end: [0, 6], outsideTemp: [-60, 40], supplyTemp: [-20, 60], snap: [0, 120],
+  maxVelocity: [300, 4000], ductElevation: [0, 60], seam: [0, 3], end: [0, 6], outsideTemp: [-60, 40], supplyTemp: [-20, 60], snap: [0, 120], kFactor: [0.2, 0.5], bendRadius: [0, 0.5],
 };
 export const GAUGES = [26, 24, 22, 20, 18];
 
@@ -24,7 +24,7 @@ const height = num.min(0).max(60).optional();
 
 const projectSchema = z.object({
   app: z.literal('DUCT WORX'),
-  version: z.literal(2),
+  version: z.literal(3),
   id,
   name: text,
   customer: text.default(''),
@@ -35,6 +35,8 @@ const projectSchema = z.object({
     maxDuctHeight: limited('maxDuctHeight'), friction: limited('friction'), maxVelocity: limited('maxVelocity'),
     ductElevation: limited('ductElevation'), gauge: z.number().refine((g) => GAUGES.includes(g)).default(24),
     seam: limited('seam'), end: limited('end'), outsideTemp: limited('outsideTemp'), supplyTemp: limited('supplyTemp'), snap: limited('snap'),
+    bendOn: z.boolean().default(false), kFactor: limited('kFactor'), bendRadius: limited('bendRadius'),
+    sheet: z.union([z.literal(96), z.literal(120)]).default(120),
   }),
   rooms: z.array(z.object({ id, name: text, x: coord, y: coord, w: num.positive().max(10000), h: num.positive().max(10000),
     ceiling: num.min(1).max(60).optional(), use: z.enum(ROOM_USES).optional(), cfm: num.min(0).max(1e7).optional(), ach: num.min(0).max(1000).optional() })).max(2000),
@@ -44,15 +46,21 @@ const projectSchema = z.object({
   items: z.array(z.object({ id, type: z.enum(['unit', 'out', 'fan']), x: coord, y: coord, cfm: num.min(0).max(1e7), name: text, open: text.optional(), z: height })).max(5000),
   fittingOverrides: z.record(z.string(), params).default({}),
   extraFittings: z.array(z.object({ id, type: z.string().refine((t) => Object.hasOwn(TY, t)), name: text, qty: num.int().min(1).max(999), par: params })).max(2000).default([]),
-  background: z.null().default(null),
+  /* only a picture held inside the file is accepted, never an address to fetch */
+  background: z.object({
+    data: z.string().max(12_000_000).regex(/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/),
+    w: num.positive().max(10000), h: num.positive().max(10000), x: coord, y: coord, ftPerPx: num.positive().max(1000), fade: num.min(0.1).max(1),
+  }).nullable().default(null),
 });
 
 /* One entry per old version: turns version n into version n+1. */
 const MIGRATIONS: Record<number, (old: Record<string, unknown>) => Record<string, unknown>> = {
   /* version 2 added heights and room settings, all optional */
   1: (old) => ({ ...old, version: 2 }),
+  /* version 3 added the floor plan picture, sheet size and bend allowance */
+  2: (old) => ({ ...old, version: 3 }),
 };
-const CURRENT = 2;
+const CURRENT = 3;
 
 export function newProject(name: string, patch: Partial<Settings> = {}, customer = '', now = new Date().toISOString()): Project {
   return {

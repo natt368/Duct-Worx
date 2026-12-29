@@ -7,7 +7,7 @@ import type { Params, Project } from '../core/types';
 import { Saver, type Status } from '../storage/saver';
 
 export const saver = new Saver();
-export type Tool = 'select' | 'room' | 'opening' | 'duct' | 'out' | 'unit' | 'fan' | 'measure';
+export type Tool = 'select' | 'room' | 'opening' | 'duct' | 'out' | 'unit' | 'fan' | 'measure' | 'scale';
 export type Selection = Ref | { kind: 'fitting'; id: string } | null;
 export type Current = { src: 'plan'; label: string } | { src: 'extra'; id: string } | { src: 'new' } | null;
 export interface Draft { type: string; name: string; qty: number; par: Params }

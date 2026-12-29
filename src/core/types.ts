@@ -8,6 +8,10 @@ export interface Settings {
   outsideTemp: number; supplyTemp: number;
   /** grid snap in inches, 0 = off */
   snap: number;
+  /** allow for metal thickness and bends in the patterns */
+  bendOn: boolean; kFactor: number; bendRadius: number;
+  /** length of a 4 ft wide sheet, inches: 96 or 120 */
+  sheet: number;
 }
 export const ROOM_USES = ['shop', 'wash bay', 'office', 'storage', 'paint', 'other'] as const;
 export interface Room {
@@ -31,7 +35,7 @@ export interface ExtraFitting { id: string; type: string; name: string; qty: num
 
 export interface Project {
   app: 'DUCT WORX';
-  version: 2;
+  version: 3;
   id: string;
   name: string;
   customer: string;
@@ -44,8 +48,10 @@ export interface Project {
   items: Item[];
   fittingOverrides: Record<string, Params>;
   extraFittings: ExtraFitting[];
-  background: null;
+  background: Background | null;
 }
+/** A floor plan picture traced over. It sits with its top left corner at x, y (ft). */
+export interface Background { data: string; w: number; h: number; x: number; y: number; ftPerPx: number; fade: number }
 
 export const ITEM_NAME: Record<ItemType, string> = { unit: 'Makeup air unit', out: 'Air outlet', fan: 'Exhaust fan' };
 export const WEIGHT_PER_FT2: Record<number, number> = { 26: 0.906, 24: 1.156, 22: 1.406, 20: 1.656, 18: 2.156 };

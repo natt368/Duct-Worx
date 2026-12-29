@@ -109,6 +109,7 @@ export function calc(p: Project): Calc {
         : !a.r && !b.r ? put('rr', { W: a.w, H: a.h!, W2: b.w, H2: b.h! }, `Square transition, ${a.t} to ${b.t}`)
           : a.r ? put('s2r', { W: b.w, H: b.h!, D: a.w }, `Round to square, ${a.t} to ${b.t}`)
             : put('s2r', { W: a.w, H: a.h!, D: b.w }, `Square to round, ${a.t} to ${b.t}`);
+  const cap = (s: Size) => (s.r ? put('rcap', { D: s.w }, `Round end cap, ${s.t}`) : put('bcap', { W: s.w, H: s.h! }, `Square end cap, ${s.t}`));
   const dir = (e: Edge): XY => ({ x: Math.sign(e.end.x - e.from.x), y: Math.sign(e.end.y - e.from.y) });
   const open: Record<string, Size> = {};
   for (const i of p.items)
@@ -184,7 +185,7 @@ export function calc(p: Project): Calc {
         climbs.push({ c, e: k.length === 1 ? e : undefined, rc: r.rc });
       }
     if (!k.length) {
-      if (!n.out) add('End cap, ' + e.s.t);
+      if (!n.out) cap(e.s);
       else {
         const o = open[key(n)], t = o && trans(e.s, o);
         if (t) { e.t1 = t.par.L / 12; e.te = { L: e.t1, a: e.s.w, b: o.w, f: t.label }; }
@@ -204,7 +205,7 @@ export function calc(p: Project): Calc {
     const st = k.find((c) => vert(c) === vert(e)), br = k.filter((c) => c !== st);
     const m = br.length ? Math.max(...br.map((c) => c.s.w)) / 24 + 0.25 : 0;
     if (st) start(st, e.s, m);
-    else add('End cap, ' + e.s.t);
+    else cap(e.s);
     if (m) shapes.push({ p: quad(n, u, 0, m, e.s.w, e.s.w) });
     for (const c of br) {
       const h = e.s.w / 24;
@@ -212,7 +213,7 @@ export function calc(p: Project): Calc {
       if (e.s.r && c.s.r) q = put('tap', { D: e.s.w, d: c.s.w }, `Round branch, ${c.s.t} on ${e.s.t}`);
       else if (!e.s.r && !c.s.r) q = put('shoe', { W: c.s.w, H: c.s.h! }, `Square branch, ${c.s.t}`);
       else if (c.s.r) q = put('pipe', { D: c.s.w, L: 6 }, `Round collar on square duct, ${c.s.t}`);
-      else add(`Square branch on round main, ${c.s.t} on ${e.s.t} (lay out on site)`);
+      else q = put('tapx', { D: e.s.w, W: c.s.w, H: c.s.h!, L: 6 }, `Square branch on round main, ${c.s.t} on ${e.s.t}`);
       const L = q ? q.par.L / 12 : 0;
       c.t0 = h + L;
       if (q) c.tr.push({ at: h, L, a: c.s.w, b: c.s.w, f: q.label });

@@ -15,7 +15,15 @@ export interface Built {
 }
 export interface Fitting extends Omit<Built, 'P'> { P: Piece[]; area: number }
 type Field = [key: string, label: string, def: number, fromPlan?: 1];
-export interface FittingType { n: string; f: Field[]; b: (par: Params, seam: number, end: number) => Built }
+/** Metal thickness and bending, only when the owner switches it on. */
+export interface Metal { t: number; k: number; r: number }
+export interface FittingType { n: string; f: Field[]; b: (par: Params, seam: number, end: number, m?: Metal | null) => Built }
+/** Nominal galvanized thickness by gauge, inches. */
+export const THICKNESS: Record<number, number> = { 26: 0.022, 24: 0.028, 22: 0.034, 20: 0.04, 18: 0.052 };
+/* diameter to roll a round part to, so its inside finishes at d */
+const dia = (d: number, m?: Metal | null) => (m ? d + 2 * m.k * m.t : d);
+/* change in flat length for one bend of this angle, when sizes are measured inside */
+const bend = (angle: number, m?: Metal | null) => (m ? angle * (m.r + m.k * m.t) - 2 * m.r * Math.tan(angle / 2) : 0);
 
 const PI = Math.PI;
 const rad = (a: number) => (a * PI) / 180;
@@ -89,13 +97,14 @@ export const TY: Record<string, FittingType> = {
   s2r: {
     n: 'Square to round',
     f: [['W', 'Square width', 20, 1], ['H', 'Square height', 14, 1], ['D', 'Round diameter', 14, 1], ['L', 'Length', 14], ['ox', 'Offset sideways', 0], ['oy', 'Offset up', 0], ['n', 'Bends per corner', 6], ['pc', 'Pieces (1 or 2)', 2]],
-    b({ W, H, D, L, ox, oy, n, pc }, s, e) {
+    b({ W, H, D, L, ox, oy, n, pc }, s, e, m) {
       need(W > 0 && H > 0 && D > 0 && L > 0, 'Sizes and length must be more than 0.');
       n = Math.min(16, Math.max(2, Math.round(n)));
-      const r = D / 2;
-      const A = (i: number): Pt3 => [ox + r * Math.cos((i * PI) / 2 / n), oy + r * Math.sin((i * PI) / 2 / n), L];
+      const r = dia(D, m) / 2;
+      const rim = (i: number, rr: number): Pt3 => [ox + rr * Math.cos((i * PI) / 2 / n), oy + rr * Math.sin((i * PI) / 2 / n), L];
+      const A = (i: number) => rim(i, r);
       const c: Pt3[] = [[W / 2, H / 2, 0], [-W / 2, H / 2, 0], [-W / 2, -H / 2, 0], [W / 2, -H / 2, 0]];
-      const M: Pt3[] = [[W / 2, 0, 0], [-W / 2, 0, 0]], arc = (r * PI) / 2 / n;
+      const M: Pt3[] = [[W / 2, 0, 0], [-W / 2, 0, 0]], done = (i: number) => rim(i, D / 2), arc = (r * PI) / 2 / n;
       const st = (q0: number, q1: number, end: Pt3) => {
         const o: Step[] = [];
         for (let q = q0; q < q1; q++) { o.push(['b', c[q]]); for (let i = 1; i <= n; i++) o.push(['t', A(q * n + i), arc]); }
@@ -110,8 +119,8 @@ export const TY: Record<string, FittingType> = {
           : [strip(develop(M[0], A(0), st(0, 2, M[1])), s, [e, e], 'Half', 2, 1)];
       const F: Pt3[][] = [];
       for (let q = 0; q < 4; q++) {
-        for (let i = 0; i < n; i++) F.push([c[q], A(q * n + i), A(q * n + i + 1)]);
-        F.push([c[q], c[(q + 1) % 4], A((q + 1) * n)]);
+        for (let i = 0; i < n; i++) F.push([c[q], done(q * n + i), done(q * n + i + 1)]);
+        F.push([c[q], c[(q + 1) % 4], done((q + 1) * n)]);
       }
       const sta: [string, string][] = [];
       (off ? [0, 1, 2, 3] : [0]).forEach((q) => { for (let i = 0; i <= n; i++) sta.push([`Corner ${'ABCD'[q]} to round point ${i + 1}`, inch(dist3(c[q], A(q * n + i)))]); });
@@ -126,18 +135,18 @@ export const TY: Record<string, FittingType> = {
   relb: {
     n: 'Round elbow',
     f: [['D', 'Diameter', 14, 1], ['a', 'Angle, degrees', 90], ['R', 'Centreline radius', 21], ['g', 'Pieces (gores)', 5]],
-    b({ D, a, R, g }, s, e) {
+    b({ D, a, R, g }, s, e, m) {
       g = Math.round(g);
       need(D > 0 && a > 0 && a <= 180, 'Angle must be between 1 and 180.');
       need(g >= 2 && g <= 12, 'Use 2 to 12 pieces.');
       need(R >= D / 2, 'Centreline radius must be at least half the diameter.');
-      const al = rad(a) / (g - 1), t = Math.tan(al / 2), r = D / 2, N = 72;
-      const h = (i: number) => t * (R - r * Math.cos((2 * PI * i) / N)), x = (i: number) => (PI * D * i) / N;
+      const al = rad(a) / (g - 1), t = Math.tan(al / 2), r = D / 2, rp = dia(D, m) / 2, N = 72;
+      const h = (i: number) => t * (R - rp * Math.cos((2 * PI * i) / N)), x = (i: number) => (2 * PI * rp * i) / N;
       const I = [...Array(N + 1).keys()];
       need(al < PI * 0.95, 'Add more pieces for this angle.');
       const top = I.map((i): Pt2 => [x(i), h(i)]);
-      const P: RawPiece[] = [{ name: 'End gore', qty: 2, ...poly([[[0, 0], [PI * D, 0]], e], [[[PI * D, 0], top[N]], s], [[...top].reverse(), s], [[top[0], [0, 0]], s]) }];
-      if (g > 2) P.push({ name: 'Middle gore', qty: g - 2, ...poly([I.map((i): Pt2 => [x(i), -h(i)]), s], [[[PI * D, -h(N)], top[N]], s], [[...top].reverse(), s], [[top[0], [0, -h(0)]], s]) });
+      const P: RawPiece[] = [{ name: 'End gore', qty: 2, ...poly([[[0, 0], [2 * PI * rp, 0]], e], [[[2 * PI * rp, 0], top[N]], s], [[...top].reverse(), s], [[top[0], [0, 0]], s]) }];
+      if (g > 2) P.push({ name: 'Middle gore', qty: g - 2, ...poly([I.map((i): Pt2 => [x(i), -h(i)]), s], [[[2 * PI * rp, -h(N)], top[N]], s], [[...top].reverse(), s], [[top[0], [0, -h(0)]], s]) });
       const at = [0, ...Array.from({ length: g - 1 }, (_, i) => al * (i + 0.5)), rad(a)];
       const F = loft(at.map((p, i) => ring(36, (q) => {
         const k = (R - r * Math.cos(q)) / (i && i < at.length - 1 ? Math.cos(al / 2) : 1);
@@ -145,7 +154,7 @@ export const TY: Record<string, FittingType> = {
       })));
       return {
         P, F,
-        K: [['Diameter', inch(D)], ['Angle', a + '°'], ['Centreline radius', inch(R)], ['Throat radius', inch(R - r)], ['Stretch-out', inch(PI * D)], ['Middle gore at throat', inch(2 * h(0))], ['Middle gore at heel', inch(2 * h(N / 2))], ['Mitre angle', +((al * 90) / PI).toFixed(2) + '°']],
+        K: [['Diameter', inch(D)], ['Angle', a + '°'], ['Centreline radius', inch(R)], ['Throat radius', inch(R - r)], ['Stretch-out', inch(2 * PI * rp)], ['Middle gore at throat', inch(2 * h(0))], ['Middle gore at heel', inch(2 * h(N / 2))], ['Mitre angle', +((al * 90) / PI).toFixed(2) + '°']],
         S: ['Gore layout, from the throat seam', Array.from({ length: 13 }, (_, i): [string, string] => [inch(x(i * 6)) + ' along', inch(h(i * 6)) + ' from centre'])],
         M: [[[R, 0, 0], D + '" dia.'], [[R * Math.cos(rad(a)), R * Math.sin(rad(a)), 0], D + '" dia.']],
       };
@@ -181,9 +190,9 @@ export const TY: Record<string, FittingType> = {
   cone: {
     n: 'Round reducer',
     f: [['A', 'Inlet diameter', 18, 1], ['B', 'Outlet diameter', 14, 1], ['L', 'Length', 12], ['ox', 'Offset', 0]],
-    b({ A, B, L, ox }, s, e) {
-      need(A > 0 && B > 0 && L > 0, 'Sizes and length must be more than 0.');
-      const a = A / 2, b = B / 2, N = 48;
+    b({ A: A0, B: B0, L, ox }, s, e, m) {
+      need(A0 > 0 && B0 > 0 && L > 0, 'Sizes and length must be more than 0.');
+      const A = dia(A0, m), B = dia(B0, m), a = A / 2, b = B / 2, N = 48;
       const p = (i: number): Pt3 => [a * Math.cos((2 * PI * i) / N), a * Math.sin((2 * PI * i) / N), 0];
       const q = (i: number): Pt3 => [ox + b * Math.cos((2 * PI * i) / N), b * Math.sin((2 * PI * i) / N), L];
       let P: RawPiece[];
@@ -200,9 +209,9 @@ export const TY: Record<string, FittingType> = {
       }
       return {
         P,
-        F: loft([ring(36, (t) => [a * Math.cos(t), a * Math.sin(t), 0]), ring(36, (t) => [ox + b * Math.cos(t), b * Math.sin(t), L])]),
-        K: [['Diameters', inch(A) + ' to ' + inch(B)], ['Length', inch(L)], ['Offset', ox ? inch(ox) : 'Centred'], ['Seam length', inch(dist3(p(0), q(0)))], ['Edge lengths', inch(PI * A) + ' and ' + inch(PI * B)]],
-        M: [[[0, 0, 0], A + '" dia.'], [[ox, 0, L], B + '" dia.']],
+        F: loft([ring(36, (t) => [(A0 / 2) * Math.cos(t), (A0 / 2) * Math.sin(t), 0]), ring(36, (t) => [ox + (B0 / 2) * Math.cos(t), (B0 / 2) * Math.sin(t), L])]),
+        K: [['Diameters', inch(A0) + ' to ' + inch(B0)], ['Length', inch(L)], ['Offset', ox ? inch(ox) : 'Centred'], ['Seam length', inch(dist3(p(0), q(0)))], ['Edge lengths', inch(PI * A) + ' and ' + inch(PI * B)]],
+        M: [[[0, 0, 0], A0 + '" dia.'], [[ox, 0, L], B0 + '" dia.']],
       };
     },
   },
@@ -233,14 +242,14 @@ export const TY: Record<string, FittingType> = {
   tap: {
     n: 'Round branch',
     f: [['D', 'Main diameter', 18, 1], ['d', 'Branch diameter', 12, 1], ['a', 'Angle, degrees', 90], ['L', 'Branch length', 6]],
-    b({ D, d, a, L }, s, e) {
+    b({ D, d, a, L }, s, e, m) {
       need(D > 0 && d > 0 && d <= D, 'The branch cannot be bigger than the main.');
       need(a >= 30 && a <= 90, 'Use an angle from 30 to 90.');
       const R = D / 2, r = d / 2, B = rad(a), N = 72, I = [...Array(N + 1).keys()], C = Math.cos(B), S = Math.sin(B);
       const sf = (t: number) => (Math.sqrt(Math.max(0, R * R - (r * Math.sin(t)) ** 2)) - r * Math.cos(t) * C) / S, end = R / S + L;
       const ph = (i: number) => PI + (2 * PI * i) / N, len = I.map((i) => end - sf(ph(i)));
       need(L > 0 && Math.min(...len) > 0.25, 'Make the branch longer.');
-      const w = PI * d, cut = I.map((i): Pt2 => [(w * i) / N, -len[i]]);
+      const w = PI * dia(d, m), cut = I.map((i): Pt2 => [(w * i) / N, -len[i]]);
       const hole = I.slice(0, N).map((i): Pt2 => { const t = ph(i); return [sf(t) * C - r * Math.cos(t) * S, R * Math.asin(Math.max(-1, Math.min(1, (r * Math.sin(t)) / R)))]; });
       const x = (t: number): Pt3 => [sf(t) * C - r * Math.cos(t) * S, r * Math.sin(t), sf(t) * S + r * Math.cos(t) * C];
       const y = (t: number): Pt3 => [end * C - r * Math.cos(t) * S, r * Math.sin(t), end * S + r * Math.cos(t) * C];
@@ -261,14 +270,14 @@ export const TY: Record<string, FittingType> = {
   shoe: {
     n: 'Square branch',
     f: [['W', 'Width along main', 12, 1], ['H', 'Height', 12, 1], ['L', 'Length', 12], ['S', '45° shoe', 4]],
-    b({ W, H, L, S }, s, e) {
+    b({ W, H, L, S }, s, e, m) {
       need(W > 0 && H > 0 && S >= 0 && L > S, 'Length must be more than the shoe.');
       const g: Pt2[] = S ? [[0, 0], [W + S, 0], [W, S], [W, L], [0, L]] : [[0, 0], [W, 0], [W, L], [0, L]];
-      const n = g.length, fr = S * Math.SQRT2 + L - S, al = g.map((_, i) => (i === 0 || i === n - 2 ? e : s));
+      const n = g.length, turn = S ? bend(PI / 4, m) : 0, fr = S * Math.SQRT2 + L - S + turn, al = g.map((_, i) => (i === 0 || i === n - 2 ? e : s));
       const F: Pt3[][] = [g.map((p): Pt3 => [p[0], 0, p[1]]), g.map((p): Pt3 => [p[0], H, p[1]])];
       g.forEach((p, i) => { if (i && i !== n - 2) { const q = g[(i + 1) % n]; F.push([[p[0], 0, p[1]], [q[0], 0, q[1]], [q[0], H, q[1]], [p[0], H, p[1]]]); } });
       const fp = rects(H, fr, s, e);
-      if (S) fp.bends = [[[0, S * Math.SQRT2], [H, S * Math.SQRT2]]];
+      if (S) fp.bends = [[[0, S * Math.SQRT2 + turn / 2], [H, S * Math.SQRT2 + turn / 2]]];
       return {
         P: [{ name: 'Cheek', qty: 2, pts: g, al }, { name: 'Front, with 45° bend', qty: 1, ...fp }, { name: 'Back', qty: 1, ...rects(H, L, s, e) }],
         F,
@@ -280,12 +289,12 @@ export const TY: Record<string, FittingType> = {
   pipe: {
     n: 'Round pipe',
     f: [['D', 'Diameter', 14, 1], ['L', 'Length', 60]],
-    b({ D, L }, s, e) {
+    b({ D, L }, s, e, m) {
       need(D > 0 && L > 0, 'Sizes must be more than 0.');
       return {
-        P: [{ name: 'Body', qty: 1, ...rects(PI * D, L, s, e) }],
+        P: [{ name: 'Body', qty: 1, ...rects(PI * dia(D, m), L, s, e) }],
         F: loft([0, 0.25, 0.5, 0.75, 1].map((z) => ring(36, (t) => [(D / 2) * Math.cos(t), (D / 2) * Math.sin(t), L * z]))),
-        K: [['Diameter', inch(D)], ['Stretch-out', inch(PI * D)], ['Length', inch(L)]],
+        K: [['Diameter', inch(D)], ['Stretch-out', inch(PI * dia(D, m))], ['Length', inch(L)]],
         M: [[[0, 0, L], D + '" dia.']],
       };
     },
@@ -293,14 +302,144 @@ export const TY: Record<string, FittingType> = {
   box: {
     n: 'Square duct',
     f: [['W', 'Width', 20, 1], ['H', 'Height', 14, 1], ['L', 'Length', 60]],
-    b({ W, H, L }, s, e) {
+    b({ W, H, L }, s, e, m) {
       need(W > 0 && H > 0 && L > 0, 'Sizes must be more than 0.');
+      const q = bend(PI / 2, m), around = 2 * (W + H) + 4 * q;
       const c = (z: number): Pt3[] => [[W / 2, H / 2, z], [-W / 2, H / 2, z], [-W / 2, -H / 2, z], [W / 2, -H / 2, z]];
       return {
-        P: [{ name: 'Wrapper', qty: 1, ...rects(2 * (W + H), L, s, e, [W, W + H, 2 * W + H]) }],
+        P: [{ name: 'Wrapper', qty: 1, ...rects(around, L, s, e, [W + q, W + H + 2 * q, 2 * W + H + 3 * q]) }],
         F: loft([0, 0.25, 0.5, 0.75, 1].map((z) => c(L * z))),
-        K: [['Size', W + '×' + H + '"'], ['Length', inch(L)], ['Stretch-out', inch(2 * (W + H))]],
+        K: [['Size', W + '×' + H + '"'], ['Length', inch(L)], ['Stretch-out', inch(around)]],
         M: [[[0, 0, L], W + '×' + H]],
+      };
+    },
+  },
+  rcap: {
+    n: 'Round end cap',
+    f: [['D', 'Diameter', 14, 1], ['C', 'Collar depth', 2]],
+    b({ D, C }, s, e, m) {
+      need(D > 0 && C > 0, 'Sizes must be more than 0.');
+      const r = D / 2, N = 72;
+      const face = Array.from({ length: N }, (_, i): Pt2 => [r * Math.cos((2 * PI * i) / N), r * Math.sin((2 * PI * i) / N)]);
+      const edge = ring(36, (t) => [r * Math.cos(t), r * Math.sin(t), C]);
+      return {
+        P: [{ name: 'Face', qty: 1, pts: face, al: face.map(() => s) }, { name: 'Collar', qty: 1, ...rects(PI * dia(D, m), C, s, e) }],
+        F: [...loft([ring(36, (t) => [r * Math.cos(t), r * Math.sin(t), 0]), edge]), ...edge.map((p, i): Pt3[] => [[0, 0, C], p, edge[(i + 1) % edge.length]])],
+        K: [['Diameter', inch(D)], ['Collar depth', inch(C)], ['Stretch-out', inch(PI * dia(D, m))]],
+        M: [[[0, 0, C], D + '" dia.']],
+      };
+    },
+  },
+  bcap: {
+    n: 'Square end cap',
+    f: [['W', 'Width', 20, 1], ['H', 'Height', 14, 1]],
+    b({ W, H }, _s, e, m) {
+      need(W > 0 && H > 0, 'Sizes must be more than 0.');
+      /* a flat face with the end allowance turned down as a flange all round */
+      const q = e ? bend(PI / 2, m) : 0, w = W + q, h = H + q;
+      const face = rects(w, h, e, e);
+      if (e) face.bends = [[[0, 0], [w, 0]], [[w, 0], [w, h]], [[w, h], [0, h]], [[0, h], [0, 0]]];
+      return {
+        P: [{ name: 'Face', qty: 1, ...face }],
+        F: [[[0, 0, 0], [W, 0, 0], [W, H, 0], [0, H, 0]]],
+        K: [['Size', W + '×' + H + '"'], ['Flange', e ? inch(e) : 'None']],
+        M: [[[W / 2, H / 2, 0], W + '×' + H]],
+      };
+    },
+  },
+  roff: {
+    n: 'Round offset',
+    f: [['D', 'Diameter', 14, 1], ['O', 'Offset', 10], ['L', 'Overall length', 36], ['R', 'Elbow radius', 14], ['g', 'Pieces per elbow', 3]],
+    b({ D, O, L, R, g }, s, e, m) {
+      need(D > 0 && O > 0 && L > 0, 'Sizes, offset and length must be more than 0.');
+      need(R >= D / 2, 'Elbow radius must be at least half the diameter.');
+      /* two equal elbows with a straight between: find the elbow angle that gives this offset */
+      const rise = (a: number) => 2 * R * (1 - Math.cos(a)) + Math.tan(a) * (L - 2 * R * Math.sin(a));
+      let lo = 0, hi = L >= 2 * R ? 1.55 : Math.asin(L / (2 * R));
+      need(rise(hi) >= O - 1e-9, 'Too much offset for this length. Make it longer, or use a smaller radius.');
+      for (let i = 0; i < 60; i++) { const mid = (lo + hi) / 2; if (rise(mid) < O) lo = mid; else hi = mid; }
+      const a = hi, deg = (a * 180) / PI, t = Math.max(0, (L - 2 * R * Math.sin(a)) / Math.cos(a)), r = D / 2;
+      const elbow = TY.relb.b({ D, a: deg, R, g }, s, e, m);
+      const P = elbow.P.map((p) => ({ ...p, qty: p.qty * 2 }));
+      if (t > 0.25) P.push({ name: 'Straight between', qty: 1, ...rects(PI * dia(D, m), t, s, e) });
+      const turned = (d: number) => ring(36, (q) => {
+        const k = R - r * Math.cos(q);
+        return [k * Math.cos(a) - d * Math.sin(a), k * Math.sin(a) + d * Math.cos(a), r * Math.sin(q)];
+      });
+      const first = [...elbow.F, ...loft([turned(0), turned(t / 2)])];
+      const mx = R * Math.cos(a) - (t / 2) * Math.sin(a), my = R * Math.sin(a) + (t / 2) * Math.cos(a);
+      /* stood up so the run goes across and the offset shows, which is how it reads best */
+      const stand = ([x, y, z]: Pt3): Pt3 => [y, z, x - R];
+      const F = [...first, ...first.map((face) => face.map(([x, y, z]): Pt3 => [2 * mx - x, 2 * my - y, z]))].map((face) => face.map(stand));
+      return {
+        P, F,
+        K: [['Diameter', inch(D)], ['Offset', inch(O)], ['Overall length', inch(L)], ['Each elbow', deg.toFixed(1) + '°, ' + inch(R) + ' radius'], ['Straight between', inch(t)]],
+        M: [[[0, 0, 0], D + '" dia.'], [[2 * my, 0, 2 * (mx - R)], D + '" dia.']],
+      };
+    },
+  },
+  boff: {
+    n: 'Square offset',
+    f: [['W', 'Width (in the offset)', 20, 1], ['H', 'Height', 14, 1], ['O', 'Offset', 8], ['L', 'Overall length', 30]],
+    b({ W, H, O, L }, s, e) {
+      need(W > 0 && H > 0 && O > 0 && L > 0, 'Sizes, offset and length must be more than 0.');
+      need(O <= L, 'Make the length at least as long as the offset.');
+      /* two equal arcs, turning one way and then back */
+      const a = 2 * Math.atan(O / L), R = (L * L + O * O) / (4 * O), n = 12;
+      const half = Array.from({ length: n + 1 }, (_, i): Pt2 => [R * Math.sin((a * i) / n), R * (1 - Math.cos((a * i) / n))]);
+      const low: Pt2[] = [...half, ...half.slice(0, n).reverse().map(([x, y]): Pt2 => [L - x, O - y])];
+      const high = low.map(([x, y]): Pt2 => [x, y + W]), last = low.length - 1;
+      const F: Pt3[][] = [];
+      for (let i = 0; i < last; i++) {
+        const quad = [low[i], low[i + 1], high[i + 1], high[i]];
+        F.push(quad.map((p): Pt3 => [...p, 0]), quad.map((p): Pt3 => [...p, H]));
+        for (const side of [low, high]) F.push([[...side[i], 0], [...side[i + 1], 0], [...side[i + 1], H], [...side[i], H]]);
+      }
+      return {
+        P: [
+          { name: 'Cheek', qty: 2, ...poly([low, s], [[low[last], high[last]], e], [[...high].reverse(), s], [[high[0], low[0]], e]) },
+          { name: 'Side wrapper', qty: 2, ...rects(2 * R * a, H, e, s) },
+        ],
+        F,
+        K: [['Duct size', inch(W) + ' × ' + inch(H)], ['Offset', inch(O)], ['Overall length', inch(L)], ['Curve radius', inch(R)], ['Each turn', ((a * 180) / PI).toFixed(1) + '°'], ['Wrapper length', inch(2 * R * a)]],
+        M: [[[0, W / 2, H / 2], W + '×' + H], [[L, O + W / 2, H / 2], W + '×' + H]],
+      };
+    },
+  },
+  tapx: {
+    n: 'Square branch on round',
+    f: [['D', 'Main diameter', 18, 1], ['W', 'Width along main', 10, 1], ['H', 'Width across main', 10, 1], ['L', 'Branch length', 6]],
+    b({ D, W, H, L }, s, e, m) {
+      need(D > 0 && W > 0 && H > 0 && L > 0, 'Sizes and length must be more than 0.');
+      need(H <= D, 'Across the main, the branch cannot be wider than the main.');
+      const R = D / 2, N = 24, end = R + L, turn = bend(PI / 2, m), near = (y: number) => Math.sqrt(Math.max(0, R * R - y * y));
+      const flatSide = end - near(H / 2);
+      /* one wrapper: flat side, saddle side, flat side, saddle side */
+      const bottom: Pt2[] = [[0, -flatSide]], folds: number[] = [];
+      let x = 0;
+      for (const curved of [false, true, false, true]) {
+        const width = (curved ? H : W) + turn;
+        if (curved) for (let i = 0; i <= N; i++) bottom.push([x + turn / 2 + (H * i) / N, -(end - near(H / 2 - (H * i) / N))]);
+        x += width;
+        bottom.push([x, -flatSide]);
+        folds.push(x);
+      }
+      const around = 2 * R * Math.asin(H / (2 * R));
+      const F: Pt3[][] = [-H / 2, H / 2].map((y): Pt3[] => [[-W / 2, y, near(y)], [W / 2, y, near(y)], [W / 2, y, end], [-W / 2, y, end]]);
+      for (const sx of [-W / 2, W / 2])
+        for (let i = 0; i < N; i++) {
+          const a = -H / 2 + (H * i) / N, b = -H / 2 + (H * (i + 1)) / N;
+          F.push([[sx, a, near(a)], [sx, b, near(b)], [sx, b, end], [sx, a, end]]);
+        }
+      const hole: Pt2[] = [[0, 0], [W, 0], [W, around], [0, around]];
+      return {
+        P: [
+          { name: 'Wrapper', qty: 1, ...poly([bottom, s], [[[x, -flatSide], [x, 0]], s], [[[x, 0], [0, 0]], e], [[[0, 0], [0, -flatSide]], s]), bends: folds.slice(0, 3).map((f): Pt2[] => [[f, -flatSide], [f, 0]]) },
+          { name: 'Hole in main (layout)', qty: 1, hole: 1, pts: hole, al: hole.map(() => 0) },
+        ],
+        F,
+        K: [['Main', inch(D) + ' dia.'], ['Branch', W + '×' + H + '"'], ['Length on centre', inch(L)], ['Flat sides', inch(flatSide)], ['Hole', inch(W) + ' along, ' + inch(around) + ' around']],
+        M: [[[0, 0, end], W + '×' + H]],
       };
     },
   },
@@ -318,11 +457,18 @@ export function std(t: string, z: Params): Params {
   if (t === 'relb') o.R = 1.5 * o.D;
   if (t === 'belb') o.T = Math.round(o.W / 2);
   if (t === 'pipe' && z.L == null) o.L = 60;
+  if (t === 'tapx') o.D = Math.max(o.D, o.H);
+  if (t === 'roff') { o.R = o.D; o.L = Math.ceil(Math.max(2 * o.R, 3 * o.O)); }
+  if (t === 'boff') o.L = Math.max(12, Math.ceil(3 * o.O));
   return o;
 }
 
-export function make(t: string, par: Params, allow: { seam: number; end: number }): Fitting {
-  const r = TY[t].b({ ...basePar(t), ...par }, allow.seam, allow.end);
+export interface Allow { seam: number; end: number; gauge?: number; bendOn?: boolean; kFactor?: number; bendRadius?: number }
+
+export function make(t: string, par: Params, allow: Allow): Fitting {
+  const m: Metal | null = allow.bendOn ? { t: THICKNESS[allow.gauge ?? 24], k: allow.kFactor ?? 0.45, r: allow.bendRadius ?? 0.06 } : null;
+  const r = TY[t].b({ ...basePar(t), ...par }, allow.seam, allow.end, m);
+  if (m) r.K = [...r.K, ['Metal thickness', m.t + '"'], ['Bend allowance', `On: K-factor ${m.k}, inside radius ${m.r}"`]];
   const P = r.P.map((p): Piece => {
     const cut = grow(p.pts, p.al), x = cut.map((q) => q[0]), y = cut.map((q) => q[1]), mx = Math.min(...x), my = Math.min(...y);
     return { ...p, cut, x: mx, y: my, w: Math.max(...x) - mx, h: Math.max(...y) - my, bends: p.bends ?? [] };
