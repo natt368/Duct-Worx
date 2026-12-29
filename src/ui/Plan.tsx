@@ -1,7 +1,7 @@
 /* The 2D drawing. Coordinates are feet; `view` says which part of the building is on screen. */
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { calc, ductEnds, key, type Calc, type XY } from '../core/calc';
-import { DEFAULT_CFM, addDucts, dragEnd, exactEnd, inBuilding, move, onWall, quant, resizeRoom, route, snapPoint, type Ref } from '../core/edit';
+import { DEFAULT_CFM, addDucts, dragEnd, exactEnd, inBuilding, itemAt, move, onWall, quant, resizeRoom, route, snapPoint, straighten, type Ref } from '../core/edit';
 import { feet, parseFeet, whole } from '../core/format';
 import { newId, type Project } from '../core/types';
 import { looking, useStore, type Selection } from '../state/store';
@@ -33,6 +33,14 @@ const HINT: Record<string, string> = {
   measure: 'Drag, or tap two points, to measure a distance.',
   scale: 'Set the scale: tap two points on the picture that you know the real distance between.',
 };
+
+/** What the typed length means, in feet and inches: 12.6 is not 12 ft 6 in. */
+function reads(kind: Draw['kind'], text: string): string {
+  const parts = kind === 'room' ? text.split(/[x×]/i) : [text];
+  const got = parts.map((t) => parseFeet(t));
+  if (got.length !== (kind === 'room' ? 2 : 1) || got.some((n) => !n)) return kind === 'room' ? "Type like 24x20 or 24'6x20" : "Type like 12.5 or 12' 6";
+  return '= ' + got.map((n) => feet(n!)).join(' × ');
+}
 
 const pth = (p: XY[]) => 'M' + p.map((q) => q.x.toFixed(3) + ' ' + q.y.toFixed(3)).join('L') + 'Z';
 
@@ -89,7 +97,12 @@ export function Plan() {
   const world = (q: { x: number; y: number }): XY => ({ x: v.x + (q.x - size.w / 2) / k, y: v.y + (q.y - size.h / 2) / k });
   const reach = 14 / k;
   /* scale points are taken exactly where tapped: the picture may reach past the building */
-  const snapFor = (kind: Draw['kind'], w: XY) => (kind === 'scale' ? w : kind === 'duct' ? snapPoint(project, w, reach) : inBuilding(project, w));
+  const snapFor = (kind: Draw['kind'], w: XY, from?: XY) => {
+    if (kind === 'scale') return w;
+    if (kind !== 'duct') return inBuilding(project, w);
+    const at = snapPoint(project, w, reach);
+    return from ? straighten(project, from, at, Math.max(0.5, reach)) : at;
+  };
   const cancelDraw = () => { setDraw(null); setTyped(''); };
 
   const finish = (d: Draw) => {
@@ -152,7 +165,7 @@ export function Plan() {
     if (e.button) return;
     const st = useStore.getState();
     if (twoPoint(tool)) {
-      if (draw && !draw.done) { setDraw({ ...draw, to: snapFor(tool, w) }); drag.current = { t: 'draw', sx: q.x, sy: q.y, second: true }; return; }
+      if (draw && !draw.done) { setDraw({ ...draw, to: snapFor(tool, w, draw.a) }); drag.current = { t: 'draw', sx: q.x, sy: q.y, second: true }; return; }
       const a = snapFor(tool, w);
       setTyped('');
       setDraw({ a, to: a, kind: tool });
@@ -161,6 +174,9 @@ export function Plan() {
     }
     if (tool === 'out' || tool === 'unit' || tool === 'fan') {
       const at = tool === 'out' ? snapPoint(project, w, reach, false) : inBuilding(project, w);
+      /* tapping one that is already there picks it: a second on top would be invisible and double the air */
+      const there = itemAt(project, tool, at, Math.max(0.5, reach));
+      if (there) { useStore.setState({ sel: { kind: 'item', id: there.id } }); return; }
       const id = newId();
       st.commit({ ...project, items: [...project.items, { id, type: tool, x: at.x, y: at.y, cfm: DEFAULT_CFM[tool], name: '' }] });
       useStore.setState({ sel: { kind: 'item', id } });
@@ -203,7 +219,7 @@ export function Plan() {
     if (e.pointerType === 'mouse' && !d && (twoPoint(tool) ? tool !== 'scale' && !(draw && !draw.done) : tool === 'out' || tool === 'unit' || tool === 'fan'))
       setHover(tool === 'duct' || tool === 'out' ? snapPoint(project, w, reach, tool === 'duct') : inBuilding(project, w));
     else if (hover) setHover(null);
-    if (draw && !draw.done && twoPoint(tool)) setDraw({ ...draw, to: snapFor(tool, w) });
+    if (draw && !draw.done && twoPoint(tool)) setDraw({ ...draw, to: snapFor(tool, w, draw.a) });
     if (!d) return;
     const st = useStore.getState();
     if (d.t === 'pan') setView({ k: d.view.k, x: d.view.x - (q.x - d.sx) / d.view.k, y: d.view.y - (q.y - d.sy) / d.view.k });
@@ -226,7 +242,7 @@ export function Plan() {
     if (d.t === 'draw' && draw) {
       const q = screen(e);
       if (d.second || Math.hypot(q.x - d.sx, q.y - d.sy) > 8) {
-        const done = { ...draw, to: snapFor(draw.kind, world(q)) };
+        const done = { ...draw, to: snapFor(draw.kind, world(q), draw.a) };
         if (key(done.a) !== key(done.to)) finish(done);
       }
     }
@@ -290,6 +306,7 @@ export function Plan() {
               <input id="exact" value={typed} onChange={(e) => setTyped(e.target.value)} inputMode={draw.kind === 'duct' ? 'decimal' : 'text'} autoComplete="off" />
             </label>
             <button type="submit">Draw</button>
+            {typed && <output className="reads">{reads(draw.kind, typed)}</output>}
             <button type="button" onClick={cancelDraw}>Cancel</button>
           </form>
         )}

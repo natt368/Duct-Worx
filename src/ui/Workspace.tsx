@@ -5,7 +5,7 @@ import { STATE_TEXT } from '../storage/saver';
 import { saver, useStore, type Tool } from '../state/store';
 import { Backups } from './Backups';
 import { BottomBar } from './BottomBar';
-import { allDxf, jobPdf, materialsCsv, projectFile, sheetsDxf } from './exports';
+import { allDxf, jobPdf, exportWarnings, materialsCsv, projectFile, sheetsDxf } from './exports';
 import { Field } from './Field';
 import { Fittings } from './Fittings';
 import { Header } from './Header';
@@ -55,7 +55,7 @@ export function Workspace({ view }: { view: string }) {
 
   const save = () => {
     (document.activeElement as HTMLElement | null)?.blur?.();
-    void saver.flush(true).then(() => { if (!saver.connected) setNote('Kept in this browser. To keep a file too, use Export, then Project file.'); });
+    void saver.flush(true).then(() => { if (!saver.connected) setCareful(false), setNote('Kept in this browser. To keep a file too, use Export, then Project file.'); });
   };
 
   useEffect(() => {
@@ -104,7 +104,15 @@ export function Workspace({ view }: { view: string }) {
     return () => removeEventListener('keydown', onKey);
   }, [plan]);
 
-  const exporting = (fn: () => string) => { setMenu(false); try { setNote(`${fn()} is in your downloads.`); } catch (e) { setNote((e as Error).message); } };
+  const [careful, setCareful] = useState(false);
+  const exporting = (fn: () => string, kind?: Parameters<typeof exportWarnings>[1]) => {
+    setMenu(false);
+    try {
+      const done = `${fn()} is in your downloads.`, warn = kind ? exportWarnings(project, kind) : '';
+      setCareful(!!warn);
+      setNote(warn ? `${done} ${warn}` : done);
+    } catch (e) { setCareful(true); setNote((e as Error).message); }
+  };
   const link = (to: string, label: string) => <a href={`#/p/${project.id}${to && '/' + to}`} aria-current={view === (to || 'plan') ? 'page' : undefined}>{label}</a>;
 
   return (
@@ -121,10 +129,10 @@ export function Workspace({ view }: { view: string }) {
               {menu && (
                 <div className="drop">
                   <button onClick={() => exporting(() => projectFile(project))}>Project file (.ductworx)</button>
-                  <button onClick={() => exporting(() => jobPdf(project))}>Job drawings (PDF)</button>
-                  <button onClick={() => exporting(() => allDxf(project))}>All fitting patterns (DXF)</button>
-                  <button onClick={() => exporting(() => sheetsDxf(project))}>Sheet layouts (DXF)</button>
-                  <button onClick={() => exporting(() => materialsCsv(project))}>Material list (CSV)</button>
+                  <button onClick={() => exporting(() => jobPdf(project), 'pdf')}>Job drawings (PDF)</button>
+                  <button onClick={() => exporting(() => allDxf(project), 'patterns')}>All fitting patterns (DXF)</button>
+                  <button onClick={() => exporting(() => sheetsDxf(project), 'sheets')}>Sheet layouts (DXF)</button>
+                  <button onClick={() => exporting(() => materialsCsv(project), 'list')}>Material list (CSV)</button>
                   <p className="mut">{TEST_PIECE}</p>
                 </div>
               )}
@@ -164,7 +172,7 @@ export function Workspace({ view }: { view: string }) {
         </div>
       )}
       {note && (
-        <div className="banner info" role="status">
+        <div className={'banner' + (careful ? '' : ' info')} role="status">
           <span>{note}</span>
           <button onClick={() => setNote('')}>Close</button>
         </div>

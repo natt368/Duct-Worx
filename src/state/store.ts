@@ -2,7 +2,7 @@
 import { create } from 'zustand';
 import type { Ref } from '../core/edit';
 import { std } from '../core/fittings';
-import { writeProject } from '../core/schema';
+import { readProject, writeProject } from '../core/schema';
 import type { Params, Project } from '../core/types';
 import { Saver, type Status } from '../storage/saver';
 
@@ -44,6 +44,8 @@ export const useStore = create<State>((set, get) => ({
     if (!base || !next) return;
     if (writeProject(next) === writeProject(base)) return set({ project: base });
     const stamped = { ...next, modified: new Date().toISOString() };
+    try { readProject(writeProject(stamped)); }
+    catch { return set({ project: base, status: { ...saver.status, message: 'That is too big or too long for DUCT WORX to keep, so nothing was changed.' } }); }
     set({ project: stamped, base: stamped, past: [...past.slice(-99), base], future: [] });
     saver.change(stamped);
   },

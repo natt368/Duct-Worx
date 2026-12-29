@@ -27,6 +27,15 @@ export function snapPoint(p: Project, v: XY, reach: number, items = true, skip: 
     if (best) return { x: best.x, y: best.y };
   }
   const q = inBuilding(p, v);
+  /* a duct end close by wins: stopping a few inches short of it would leave a stub with a false cap or branch */
+  let end: XY | undefined, ed = Math.max(0.5, reach);
+  for (const d of p.ducts)
+    if (!skip.includes(d.id))
+      for (const z of ductEnds(d)) {
+        const far = Math.hypot(z.x - v.x, z.y - v.y);
+        if (far <= ed) { end = z; ed = far; }
+      }
+  if (end) return { x: end.x, y: end.y };
   let b = q, bd = Math.max(0.5, reach);
   for (const d of p.ducts) {
     if (skip.includes(d.id)) continue;
@@ -42,6 +51,18 @@ export function snapPoint(p: Project, v: XY, reach: number, items = true, skip: 
 
 type Seg = Pick<Duct, 'x1' | 'y1' | 'x2' | 'y2'>;
 const seg = (a: XY, b: XY): Seg => ({ x1: a.x, y1: a.y, x2: b.x, y2: b.y });
+
+/** A new run that is only slightly off straight is meant to be straight, unless it was aimed at an outlet, unit or duct. */
+export function straighten(p: Project, a: XY, to: XY, tol: number): XY {
+  if (p.items.some((i) => i.type !== 'fan' && i.x === to.x && i.y === to.y) || p.ducts.some((d) => onDuct(to, d))) return to;
+  const dx = Math.abs(to.x - a.x), dy = Math.abs(to.y - a.y);
+  if (dy && dy <= tol && dx > tol) return { x: to.x, y: a.y };
+  if (dx && dx <= tol && dy > tol) return { x: a.x, y: to.y };
+  return to;
+}
+
+/** An item of the same kind already at this spot, which a second one would hide under. */
+export const itemAt = (p: Project, type: ItemType, at: XY, tol: number) => p.items.find((i) => i.type === type && Math.hypot(i.x - at.x, i.y - at.y) <= tol);
 
 /** Straight run from a to b, with one elbow if it has to turn. */
 export function route(p: Project, a: XY, b: XY, axis?: 'x' | 'y'): Seg[] {
@@ -121,6 +142,12 @@ export function move(from: Project, ref: Ref, dx: number, dy: number, reach: num
     const joined = o.type === 'fan' ? [] : p.ducts.filter((d) => ductEnds(d).some((z) => key(z) === key(old)));
     const raw = { x: o.x + dx, y: o.y + dy };
     const q = o.type === 'out' && !joined.length ? snapPoint(p, raw, reach, false) : inBuilding(p, raw);
+    /* a wobble of a few inches while dragging must not put a tiny jog and two elbows in the run */
+    for (const d of joined) {
+      const z = ductEnds(d), far = key(z[0]) === key(old) ? z[1] : z[0];
+      const c = d.x1 === d.x2 ? 'x' : 'y';
+      if (Math.abs(q[c] - far[c]) <= reach) q[c] = far[c];
+    }
     const extra: Duct[] = [];
     for (const d of joined) {
       const z = ductEnds(d), far = key(z[0]) === key(old) ? z[1] : z[0];
