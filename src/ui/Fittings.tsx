@@ -8,15 +8,17 @@ import { WEIGHT_PER_FT2, newId, type ExtraFitting, type Params } from '../core/t
 import { useStore, type Draft } from '../state/store';
 import { fittingDxf, fittingPdf } from './exports';
 import { Field } from './Field';
+import { SheetMetalNote } from './Materials';
 import { Ops } from './Ops';
 import { useSize } from './useSize';
 
-export function Fittings() {
+export function Fittings({ onSettings }: { onSettings: () => void }) {
   const project = useStore((s) => s.project)!;
   const { current, draft } = useStore();
   const { preview, commit } = useStore.getState();
   const c = useMemo(() => calc(project), [project]);
   const [said, setSaid] = useState('');
+  const [wide] = useState(() => innerWidth > 900);
   const [angle, setAngle] = useState({ yaw: -0.6, pit: 0.5 });
   const spin = useRef<{ x: number; y: number; yaw: number; pit: number } | null>(null);
   const [box3, s3] = useSize<HTMLDivElement>();
@@ -51,7 +53,7 @@ export function Fittings() {
   const row = (rows: [string, string][]) => rows.map(([a, b], i) => <tr key={i}><td>{a}</td><td>{b}</td></tr>);
   const h = Math.max(280, Math.min(520, s2.w * 0.7));
   return (
-    <div className="page fit">
+    <div className="page"><div className="fit">
       <nav className="side" aria-label="Fittings in this job">
         <h3>Fittings on the plan</h3>
         <div className="list">
@@ -65,18 +67,33 @@ export function Fittings() {
           {project.extraFittings.map((f, i) => (
             <button key={f.id} aria-pressed={src === 'extra' && extra!.id === f.id} onClick={() => select({ src: 'extra', id: f.id })}><span>{f.name || TY[f.type].n + ' ' + (i + 1)}</span><span>×{f.qty}</span></button>
           ))}
-          {!project.extraFittings.length && <p className="mut">Draw one and press Add to job.</p>}
+          {!project.extraFittings.length && <p className="mut">None yet. Draw a new fitting below, then press Add to job.</p>}
         </div>
+        <details open={wide}>
+          <summary>Draw a new fitting</summary>
+          <div className="types">
+            {Object.keys(TY).map((t) => (
+              <button key={t} aria-pressed={src === 'new' && q.type === t} onClick={() => { useStore.setState({ draft: { type: t, name: '', qty: 1, par: std(t, {}) } }); select({ src: 'new' }); }}>{TY[t].n}</button>
+            ))}
+          </div>
+        </details>
       </nav>
       <div>
-        <h3>Draw a new fitting</h3>
-        <div className="types">
-          {Object.keys(TY).map((t) => (
-            <button key={t} aria-pressed={src === 'new' && q.type === t} onClick={() => { useStore.setState({ draft: { type: t, name: '', qty: 1, par: std(t, {}) } }); select({ src: 'new' }); }}>{TY[t].n}</button>
-          ))}
-        </div>
         <h2>{title}</h2>
         <p className="mut">{src === 'plan' ? `${q.qty} on the plan. The sizes come from the plan; the rest is yours to set.` : src === 'extra' ? `${q.qty} for this job.` : 'New fitting, not in the job yet.'}</p>
+        <div className="acts">
+          {src === 'new' && <button className="go" disabled={!built} onClick={() => { const id = newId(); commit({ ...project, extraFittings: [...project.extraFittings, { id, ...structuredClone(draft) }] }); select({ src: 'extra', id }); }}>Add to job</button>}
+          {src === 'extra' && <button onClick={() => { commit({ ...project, extraFittings: project.extraFittings.filter((x) => x.id !== extra!.id) }); select({ src: 'new' }); }}>Remove from job</button>}
+          {src === 'plan' && (
+            <>
+              <button onClick={() => { const o = { ...project.fittingOverrides }; delete o[plan!.label]; commit({ ...project, fittingOverrides: o }); }}>Reset to standard</button>
+              <button onClick={() => { useStore.setState({ draft: { type: q.type, name: '', qty: 1, par: { ...q.par } } }); select({ src: 'new' }); }}>Copy and change sizes</button>
+            </>
+          )}
+          <button disabled={!drawn} onClick={() => save(() => fittingDxf(drawn!))}>Cut file (DXF)</button>
+          <button disabled={!drawn} onClick={() => save(() => fittingPdf(project, drawn!))}>Shop drawing (PDF)</button>
+          <span className="mut" role="status">{said || TEST_PIECE}</span>
+        </div>
         <div className="flds" key={src + q.type + (plan?.label ?? extra?.id ?? '')}>
           {TY[q.type].f.map(([k, label, def, fromPlan]) => (
             <Field key={k} label={label + (/Angle|Pieces|Bends/.test(label) ? '' : ', in')} type="number" value={q.par[k] ?? def} disabled={src === 'plan' && !!fromPlan}
@@ -90,6 +107,7 @@ export function Fittings() {
             </>
           )}
         </div>
+        <SheetMetalNote onSettings={onSettings} />
         {error && <p className="bad" role="alert">{error}</p>}
         <div className="views">
           <div ref={box3}>
@@ -107,19 +125,6 @@ export function Fittings() {
           </div>
         </div>
         <p className="mut">Drag the 3D view to turn it. In the patterns, the solid line is the cut, the thin line is the finished size and the dashed lines are bends.</p>
-        <div className="acts">
-          {src === 'new' && <button className="go" disabled={!built} onClick={() => { const id = newId(); commit({ ...project, extraFittings: [...project.extraFittings, { id, ...structuredClone(draft) }] }); select({ src: 'extra', id }); }}>Add to job</button>}
-          {src === 'extra' && <button onClick={() => { commit({ ...project, extraFittings: project.extraFittings.filter((x) => x.id !== extra!.id) }); select({ src: 'new' }); }}>Remove from job</button>}
-          {src === 'plan' && (
-            <>
-              <button onClick={() => { const o = { ...project.fittingOverrides }; delete o[plan!.label]; commit({ ...project, fittingOverrides: o }); }}>Reset to standard</button>
-              <button onClick={() => { useStore.setState({ draft: { type: q.type, name: '', qty: 1, par: { ...q.par } } }); select({ src: 'new' }); }}>Copy to change sizes</button>
-            </>
-          )}
-          <button disabled={!drawn} onClick={() => save(() => fittingDxf(drawn!))}>Cut file (DXF)</button>
-          <button disabled={!drawn} onClick={() => save(() => fittingPdf(project, drawn!))}>Shop drawing (PDF)</button>
-          <span className="mut" role="status">{said || TEST_PIECE}</span>
-        </div>
         {built && (
           <div className="key">
             <section>
@@ -132,6 +137,6 @@ export function Fittings() {
           </div>
         )}
       </div>
-    </div>
+    </div></div>
   );
 }

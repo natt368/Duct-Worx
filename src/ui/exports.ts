@@ -13,7 +13,11 @@ import { download, today } from './files';
 type Drawn = JobFitting & { b: Fitting };
 const drawn = (p: Project): Drawn[] => jobFittings(p).filter((q): q is Drawn => !!q.b);
 
-export const projectFile = (p: Project) => download(safeName(p.name) + '.ductworx', writeProject(p), 'application/json');
+export function projectFile(p: Project): string {
+  const name = safeName(p.name) + '.ductworx';
+  download(name, writeProject(p), 'application/json');
+  return name;
+}
 
 export function jobPdf(p: Project): string {
   const c = calc(p), date = today();

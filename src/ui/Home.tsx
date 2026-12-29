@@ -6,6 +6,7 @@ import { listFiles } from '../storage/folder';
 import { duplicate, importText, openFromFolder, recent, removeFromList, rename, type Opened } from '../storage/library';
 import { saver, useStore } from '../state/store';
 import { folderSupported, pickFolder } from './files';
+import { Screen } from './Header';
 
 export const go = (o: Opened) => {
   if (o.note) sessionStorage.setItem('note', o.note);
@@ -50,13 +51,13 @@ export function Home() {
   });
 
   return (
-    <div
-      className={'home' + (over ? ' over' : '')}
+    <Screen
+      home
+      className={over ? 'over' : ''}
       onDragOver={(e) => { e.preventDefault(); setOver(true); }}
       onDragLeave={(e) => { if (e.currentTarget === e.target) setOver(false); }}
       onDrop={(e) => { e.preventDefault(); setOver(false); void upload(e.dataTransfer.files[0]); }}
     >
-      <header><h1>DUCT WORX</h1><a href="#/help">Help</a></header>
       {error && <p className="banner" role="alert">{error}</p>}
       <div className="choices">
         <a className="big go" href="#/new">New project</a>
@@ -112,6 +113,6 @@ export function Home() {
           ))}
         </ul>
       </section>
-    </div>
+    </Screen>
   );
 }

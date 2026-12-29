@@ -37,7 +37,7 @@ export const useStore = create<State>((set, get) => ({
   project: null, base: null, past: [], future: [], sel: null, tool: 'select', mode: '2d', focus: null, current: null,
   draft: { type: 's2r', name: '', qty: 1, par: std('s2r', { W: 20, H: 14, D: 14 }) },
   status: saver.status,
-  load: (p) => set({ project: p, base: p, past: [], future: [], sel: null, tool: 'select', current: null, focus: null }),
+  load: (p) => set({ project: p, base: p, past: [], future: [], sel: null, tool: 'select', mode: '2d', current: null, focus: null }),
   preview: (p) => set({ project: p }),
   commit: (p) => {
     const { base, past } = get(), next = p ?? get().project;
@@ -62,3 +62,6 @@ export const useStore = create<State>((set, get) => ({
   },
 }));
 saver.subscribe((status) => useStore.setState({ status }));
+
+/** Where you were looking in each drawing, so leaving a view and coming back does not lose your place. Not saved in the project. */
+export const looking: { plan: Record<string, unknown>; solid: Record<string, unknown> } = { plan: {}, solid: {} };

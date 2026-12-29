@@ -1,20 +1,41 @@
-import { useMemo } from 'react';
+import { useMemo, type ReactNode } from 'react';
 import { calc } from '../core/calc';
 import { remove, splitAir } from '../core/edit';
 import { whole } from '../core/format';
 import { roomAir } from '../core/report';
-import { LIMITS } from '../core/schema';
 import { parseSize } from '../core/sizing';
-import { ITEM_NAME, ROOM_USES, type Duct, type Item, type Opening, type Project, type Room, type Settings } from '../core/types';
-import { useStore } from '../state/store';
+import { ITEM_NAME, ROOM_USES, type Duct, type Item, type Opening, type Project, type Room } from '../core/types';
+import { useStore, type Selection } from '../state/store';
 import { Field } from './Field';
+import { Icon } from './Icon';
+import { JobSettings, SHAPES } from './Settings';
 
 type ListKey = 'rooms' | 'ducts' | 'items' | 'openings';
 const sizeCheck = (v: string) => (!v || parseSize(v) ? null : 'Type a size like 14 or 20x12');
 
-export function SidePanel() {
+function Panel({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  return (
+    <div className="panel">
+      <div className="hd"><h2>{title}</h2><button className="close" onClick={onClose} aria-label="Close panel" title="Close panel"><Icon name="close" /></button></div>
+      {children}
+    </div>
+  );
+}
+
+/** What is selected, in plain words, or null when nothing on the drawing is. */
+export function selectedName(project: Project, sel: Selection): string | null {
+  if (!sel) return null;
+  if (sel.kind === 'fitting') return sel.id in calc(project).F ? 'fitting' : null;
+  if (sel.kind === 'item') { const i = project.items.find((x) => x.id === sel.id); return i ? ITEM_NAME[i.type].toLowerCase() : null; }
+  if (sel.kind === 'room') return project.rooms.some((x) => x.id === sel.id) ? 'room' : null;
+  if (sel.kind === 'opening') return project.openings.some((x) => x.id === sel.id) ? 'wall opening' : null;
+  return project.ducts.some((x) => x.id === sel.id) ? 'duct' : null;
+}
+
+/** The one panel on the right: the selected thing on the plan, otherwise the job settings. */
+export function SidePanel({ selection, onClose }: { selection: boolean; onClose: () => void }) {
   const project = useStore((s) => s.project)!;
-  const sel = useStore((s) => s.sel);
+  const picked = useStore((s) => s.sel), sel = selection ? picked : null;
   const { preview, commit } = useStore.getState();
   const c = useMemo(() => calc(project), [project]);
 
@@ -47,32 +68,31 @@ export function SidePanel() {
     commit(remove(project, sel));
     useStore.setState({ sel: null });
   };
-  const delButton = <button onClick={del} title="Delete (Delete key)">Delete</button>;
+  const delButton = <button className="danger" onClick={del} title="Delete (Delete key)">Delete</button>;
 
   if (sel?.kind === 'fitting' && c.F[sel.id]) {
     const q = c.F[sel.id];
     return (
-      <div className="panel">
-        <h2>{q.label}</h2>
+      <Panel title={q.label} onClose={onClose}>
         <p className="mut">{q.qty} on the plan</p>
         <button className="go" onClick={() => { useStore.setState({ current: { src: 'plan', label: sel.id } }); location.hash = `#/p/${project.id}/fittings`; }}>Open drawing</button>
-      </div>
+      </Panel>
     );
   }
   if (sel?.kind === 'item') {
     const o = project.items.find((x) => x.id === sel.id);
     if (o) return (
-      <div className="panel" key={o.id}>
-        <h2>{ITEM_NAME[o.type]}</h2>
+      <Panel key={o.id} onClose={onClose} title={ITEM_NAME[o.type]}>
         {num<Item>('items', o, 'cfm', 'Airflow, CFM')}
         {o.type !== 'fan' && str<Item>('items', o, 'open', o.type === 'unit' ? 'Unit opening, in (14 or 20x12)' : 'Grille or boot opening, in', 'Same as the duct', sizeCheck)}
         {optional<Item>('items', o, 'z', 'Height above floor, ft', o.type === 'fan' ? 'Near the top of the wall' : 'Same as the duct')}
         {o.type === 'out' && (
           <p><button onClick={() => commit({ ...project, items: project.items.map((i) => { if (i.type !== 'out') return i; const n = { ...i, z: o.z }; if (o.z === undefined) delete n.z; return n; }) })}>Use this height for all outlets</button></p>
         )}
-        {str<Item>('items', o, 'name', 'Name')}
+        {str<Item>('items', o, 'name', 'Name', 'Optional')}
+        {o.type === 'unit' && <p><button onClick={() => commit(splitAir(project))} disabled={!project.items.some((i) => i.type === 'out')}>Split unit air evenly over outlets</button></p>}
         {delButton}
-      </div>
+      </Panel>
     );
   }
   if (sel?.kind === 'room') {
@@ -80,8 +100,7 @@ export function SidePanel() {
     if (o) {
       const a = roomAir(project, c, o), byAch = o.ach !== undefined;
       return (
-        <div className="panel" key={o.id}>
-          <h2>Room</h2>
+        <Panel key={o.id} onClose={onClose} title="Room">
           {str<Room>('rooms', o, 'name', 'Name')}
           <label className="field">Use
             <select value={o.use ?? 'shop'} onChange={(e) => commit(patch<Room>('rooms', o.id, { use: e.target.value as Room['use'] }))}>
@@ -107,74 +126,39 @@ export function SidePanel() {
           </p>
           <p className="mut">Air change rates are yours to choose. Confirm any rate with local code.</p>
           {delButton}
-        </div>
+        </Panel>
       );
     }
   }
   if (sel?.kind === 'opening') {
     const o = project.openings.find((x) => x.id === sel.id);
     if (o) return (
-      <div className="panel" key={o.id}>
-        <h2>Wall opening</h2>
+      <Panel key={o.id} onClose={onClose} title="Wall opening">
         {str<Opening>('openings', o, 'name', 'Name', 'Overhead door, window…')}
         {num<Opening>('openings', o, 'width', 'Width, ft', 0.5)}
         {delButton}
-      </div>
+      </Panel>
     );
   }
   if (sel?.kind === 'duct') {
     const o = project.ducts.find((x) => x.id === sel.id);
     if (o) return (
-      <div className="panel" key={o.id}>
-        <h2>Duct</h2>
+      <Panel key={o.id} onClose={onClose} title="Duct">
         <table><tbody>
           {c.E.filter((e) => e.duct === o.id).map((e, i) => <tr key={i}><td>{e.s.t}, {+e.len.toFixed(1)} ft</td><td>{whole(e.q)} CFM<br />{whole(e.v)} ft/min</td></tr>)}
         </tbody></table>
         <label className="field">Shape
           <select value={o.shape ?? ''} onChange={(e) => commit(patch<Duct>('ducts', o.id, { shape: (e.target.value || undefined) as Duct['shape'] }))}>
-            <option value="">Same as the building</option><option value="round">Round</option><option value="rect">Rectangular</option>
+            <option value="">Same as Settings</option>{SHAPES.map(([v, n]) => <option key={v} value={v}>{n}</option>)}
           </select>
         </label>
         {str<Duct>('ducts', o, 'size', 'Force a size, in (14 or 20x12)', 'Automatic', sizeCheck)}
-        {optional<Duct>('ducts', o, 'z', 'Height to duct centre, ft', `${project.settings.ductElevation} (building setting)`)}
-        <p className="mut">Drag an end circle to change the length.</p>
+        {optional<Duct>('ducts', o, 'z', 'Height to duct centre, ft', `${project.settings.ductElevation} (from Settings)`)}
+        <p className="mut">In 2D, drag an end circle to change the length.</p>
         {delButton}
-      </div>
+      </Panel>
     );
   }
 
-  const s = project.settings;
-  const setting = (k: keyof Settings, label: string, step?: number) => (
-    <Field label={label} type="number" min={LIMITS[k][0]} max={LIMITS[k][1]} step={step} value={s[k]}
-      disabled={k === 'maxDuctHeight' && s.shape === 'round'}
-      onPreview={(v) => preview({ ...project, settings: { ...s, [k]: +v } })}
-      onCommit={(v) => commit({ ...project, settings: { ...s, [k]: +v } })} />
-  );
-  return (
-    <div className="panel">
-      <h2>Building and duct rules</h2>
-      <Field label="Customer or site" value={project.customer} onCommit={(v) => commit({ ...project, customer: v })} />
-      <div className="two">
-        {setting('length', 'Length, ft')}
-        {setting('width', 'Width, ft')}
-        {setting('wallHeight', 'Wall height, ft')}
-        <label className="field">Duct shape
-          <select value={s.shape} onChange={(e) => commit({ ...project, settings: { ...s, shape: e.target.value as Settings['shape'] } })}>
-            <option value="round">Round</option><option value="rect">Rectangular</option>
-          </select>
-        </label>
-        {setting('ductElevation', 'Duct height, ft')}
-        {setting('maxDuctHeight', 'Tallest duct, in')}
-        {setting('friction', 'Friction, in. w.g. per 100 ft', 0.01)}
-        {setting('maxVelocity', 'Fastest air, ft/min', 50)}
-        <label className="field">Snap to
-          <select value={s.snap} onChange={(e) => commit({ ...project, settings: { ...s, snap: +e.target.value } })}>
-            {[...new Set([0, 1, 3, 6, 12, 24, s.snap])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n ? n + ' in' : 'Off'}</option>)}
-          </select>
-        </label>
-      </div>
-      <p className="mut">Tap a duct, outlet, fan or room to change it.</p>
-      <button onClick={() => commit(splitAir(project))}>Split unit air evenly over outlets</button>
-    </div>
-  );
+  return <Panel title="Settings" onClose={onClose}><JobSettings /></Panel>;
 }

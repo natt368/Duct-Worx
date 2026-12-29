@@ -3,12 +3,14 @@ import { calc } from '../core/calc';
 import { whole } from '../core/format';
 import { summarize, type Problem } from '../core/report';
 import { useStore } from '../state/store';
+import { useDismiss } from './useDismiss';
 
 export function BottomBar() {
   const project = useStore((s) => s.project)!;
   const sum = useMemo(() => summarize(project, calc(project)), [project]);
   const [open, setOpen] = useState(false);
   const [turn, setTurn] = useState(0);
+  const box = useDismiss<HTMLDivElement>(open, () => setOpen(false));
 
   const show = (q: Problem) => {
     if (!q.targets.length) return;
@@ -24,21 +26,23 @@ export function BottomBar() {
     [whole(sum.delivered) + ' CFM', 'makeup air'],
     [whole(sum.exhaust) + ' CFM', 'exhaust'],
     [whole(sum.ductLength) + ' ft', 'straight duct'],
-    [sum.worst.toFixed(2) + '"', 'w.g. worst outlet'],
+    [sum.worst.toFixed(2) + '" w.g.', 'worst pressure'],
   ];
   return (
     <footer className="bottom">
-      {nums.map(([n, l]) => <div key={l}><b>{n}</b> {l}</div>)}
-      <button className={sum.problems.length ? 'warn' : ''} aria-expanded={open} onClick={() => setOpen(!open)}>
-        {sum.problems.length ? `${sum.problems.length} to check` : 'No problems'}
-      </button>
-      {open && (
-        <div className="problems" role="region" aria-label="Problems">
-          {sum.problems.length ? (
-            <ul>{sum.problems.map((q, i) => <li key={i}>{q.targets.length ? <button className="link" onClick={() => show(q)}>{q.text}</button> : q.text}</li>)}</ul>
-          ) : <p>{sum.ok}</p>}
-        </div>
-      )}
+      <div className="nums">{nums.map(([n, l]) => <div key={l}><b>{n}</b> {l}</div>)}</div>
+      <div className="menu" ref={box}>
+        <button className={sum.problems.length ? 'warn' : ''} aria-expanded={open} onClick={() => setOpen(!open)}>
+          {sum.problems.length ? `${sum.problems.length} to check` : 'No problems'}
+        </button>
+        {open && (
+          <div className="problems" role="region" aria-label="Problems">
+            {sum.problems.length ? (
+              <ul>{sum.problems.map((q, i) => <li key={i}>{q.targets.length ? <button className="link" title="Show it on the plan" onClick={() => show(q)}>{q.text}</button> : q.text}</li>)}</ul>
+            ) : <p>{sum.ok}</p>}
+          </div>
+        )}
+      </div>
     </footer>
   );
 }
