@@ -1,10 +1,14 @@
 /* Every setting for the job, in one place. The Settings button opens it from any view. */
+import { SNAPS } from '../core/edit';
 import { THICKNESS } from '../core/fittings';
+import { inch } from '../core/format';
 import { GAUGES, LIMITS } from '../core/schema';
 import type { Settings } from '../core/types';
 import { useStore } from '../state/store';
 import { Field } from './Field';
 import { PlanPicture } from './PlanPicture';
+
+export const snapOptions = (now: number) => [...new Set([...SNAPS, now])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n ? (n < 1 ? inch(n).slice(0, -1) : n) + ' in' : 'Off'}</option>);
 
 export const SHAPES = [['rect', 'Rectangular'], ['round', 'Round']] as const;
 
@@ -69,7 +73,7 @@ export function JobSettings() {
         <div className="two">
           <label className="field">Snap to
             <select value={s.snap} onChange={(e) => set({ snap: +e.target.value })}>
-              {[...new Set([0, 1, 3, 6, 12, 24, s.snap])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n ? n + ' in' : 'Off'}</option>)}
+              {snapOptions(s.snap)}
             </select>
           </label>
         </div>

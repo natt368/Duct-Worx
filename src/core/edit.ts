@@ -8,6 +8,8 @@ export interface Ref { kind: Kind; id: string }
 /** Keep every coordinate on a 1/16 inch grid so joints match exactly. */
 export const quant = (v: number): number => Math.round(v * 192) / 192;
 export const snapValue = (v: number, snapIn: number): number => quant(snapIn > 0 ? Math.round((v * 12) / snapIn) * (snapIn / 12) : v);
+/** The grid steps on offer, in inches. */
+export const SNAPS = [0, 0.25, 0.5, 1, 3, 6, 12, 24];
 export const inBuilding = (p: Project, v: XY): XY => ({
   x: Math.min(p.settings.length, Math.max(0, snapValue(v.x, p.settings.snap))),
   y: Math.min(p.settings.width, Math.max(0, snapValue(v.y, p.settings.snap))),
@@ -25,7 +27,7 @@ export function snapPoint(p: Project, v: XY, reach: number, items = true, skip: 
     if (best) return { x: best.x, y: best.y };
   }
   const q = inBuilding(p, v);
-  let b = q, bd = Math.max(1, reach);
+  let b = q, bd = Math.max(0.5, reach);
   for (const d of p.ducts) {
     if (skip.includes(d.id)) continue;
     const c = {
@@ -96,7 +98,7 @@ export function move(from: Project, ref: Ref, dx: number, dy: number, reach: num
   if (ref.kind === 'room') {
     const o = p.rooms.find((r) => r.id === ref.id);
     if (o) {
-      const x = clamp(o.x + dx, s.length - o.w), y = clamp(o.y + dy, s.width - o.h);
+      const x = clamp(snapValue(o.x + dx, s.snap), s.length - o.w), y = clamp(snapValue(o.y + dy, s.snap), s.width - o.h);
       /* either side of the room catches on a wall or another room */
       const catchSide = (v: number, size: number, edges: number[]) => {
         const a = toEdge(v, edges, reach), b = toEdge(v + size, edges, reach) - size;
@@ -145,7 +147,7 @@ export function move(from: Project, ref: Ref, dx: number, dy: number, reach: num
       if ((d.x1 === d.x2) === v && d[`${c}1`] === o[`${c}1`] && p.ducts.some((j) => run.has(j.id) && touch(j, d))) run.add(d.id);
   }
   const lim = v ? s.length : s.width;
-  const g = clamp(o[`${c}1`] + (v ? dx : dy), lim) - o[`${c}1`];
+  const by = v ? dx : dy, g = by ? clamp(snapValue(o[`${c}1`] + by, s.snap), lim) - o[`${c}1`] : 0;
   const G = p.ducts.filter((d) => run.has(d.id)).map((d) => ({ ...d }));
   for (const i of p.items) if (i.type !== 'fan' && G.some((d) => onDuct(i, d))) i[c] = quant(i[c] + g);
   for (const d of p.ducts) {
