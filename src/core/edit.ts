@@ -15,7 +15,7 @@ export const inBuilding = (p: Project, v: XY): XY => ({
   y: Math.min(p.settings.width, Math.max(0, snapValue(v.y, p.settings.snap))),
 });
 
-/** Exhaust fans usually hang on the outside of a wall or sit beside the building, so they snap without being held inside it. */
+/** Fans and makeup units often sit outside the walls, on a pad or hung on a wall, so they snap without being held inside it. */
 export const anywhere = (p: Project, v: XY): XY => ({ x: snapValue(v.x, p.settings.snap), y: snapValue(v.y, p.settings.snap) });
 /** The box that holds the building and everything placed around it, for fitting a drawing to the page. */
 export function extent(p: Project): { x0: number; y0: number; x1: number; y1: number } {
@@ -190,7 +190,7 @@ export function move(from: Project, ref: Ref, dx: number, dy: number, reach: num
     const old = { x: o.x, y: o.y };
     const joined = o.type === 'fan' ? [] : p.ducts.filter((d) => ductEnds(d).some((z) => key(z) === key(old)));
     const raw = { x: o.x + dx, y: o.y + dy };
-    const q = o.type === 'fan' ? anywhere(p, raw) : o.type === 'out' && !joined.length ? snapPoint(p, raw, reach, false) : inBuilding(p, raw);
+    const q = o.type !== 'out' ? anywhere(p, raw) : !joined.length ? snapPoint(p, raw, reach, false) : inBuilding(p, raw);
     /* a wobble of a few inches while dragging must not put a tiny jog and two elbows in the run */
     for (const d of joined) {
       const z = ductEnds(d), far = key(z[0]) === key(old) ? z[1] : z[0];
@@ -222,8 +222,9 @@ export function move(from: Project, ref: Ref, dx: number, dy: number, reach: num
     for (const d of p.ducts)
       if ((d.x1 === d.x2) === v && d[`${c}1`] === o[`${c}1`] && p.ducts.some((j) => run.has(j.id) && touch(j, d))) run.add(d.id);
   }
-  const lim = v ? s.length : s.width;
-  const by = v ? dx : dy, g = by ? clamp(snapValue(o[`${c}1`] + by, s.snap), lim) - o[`${c}1`] : 0;
+  const lim = v ? s.length : s.width, was = o[`${c}1`];
+  /* a run that is already outside, to reach a unit on its pad, stays free to be out there */
+  const by = v ? dx : dy, g = by ? quant(Math.min(Math.max(lim, was), Math.max(Math.min(0, was), snapValue(was + by, s.snap)))) - was : 0;
   const G = p.ducts.filter((d) => run.has(d.id)).map((d) => ({ ...d }));
   for (const i of p.items) if (i.type !== 'fan' && G.some((d) => onDuct(i, d))) i[c] = quant(i[c] + g);
   for (const d of p.ducts) {
