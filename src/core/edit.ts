@@ -23,11 +23,8 @@ export function extent(p: Project): { x0: number; y0: number; x1: number; y1: nu
   return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
 }
 
-/** Duct may run outside. A tap within a foot of a wall still means the wall; further out means outdoors. */
-export const ductSpot = (p: Project, v: XY): XY => {
-  const inside = inBuilding(p, v), free = anywhere(p, v), { length: L, width: W } = p.settings;
-  return { x: v.x < -1 || v.x > L + 1 ? free.x : inside.x, y: v.y < -1 || v.y > W + 1 ? free.y : inside.y };
-};
+/** Duct goes where it is put, inside the walls or out: nothing pulls it onto a wall. */
+export const ductSpot = (p: Project, v: XY): XY => anywhere(p, v);
 
 /** Snap to a unit or outlet, then to a duct, then to the grid. `reach` is the finger/mouse radius in feet. */
 export function snapPoint(p: Project, v: XY, reach: number, items = true, skip: string[] = []): XY {
@@ -299,7 +296,12 @@ function shift(from: Project, ref: Ref, dx: number, dy: number, reach: number): 
   }
   if (ref.kind === 'opening') {
     const o = p.openings.find((r) => r.id === ref.id);
-    if (o) Object.assign(o, onWall(p, { x: o.x + dx, y: o.y + dy }));
+    if (o) {
+      /* slid along its wall, or onto the next one, but never past a corner */
+      const w = onWall(p, { x: o.x + dx, y: o.y + dy }), along = w.vertical ? s.width : s.length, c = w.vertical ? 'y' : 'x';
+      w[c] = quant(Math.min(Math.max(o.width / 2, w[c]), Math.max(o.width / 2, along - o.width / 2)));
+      Object.assign(o, w);
+    }
     return p;
   }
   if (ref.kind === 'item') {

@@ -1,5 +1,6 @@
 import { useMemo, type ReactNode } from 'react';
-import { calc, reversed } from '../core/calc';
+import { calcOf } from './calcOf';
+import { reversed } from '../core/calc';
 import { remove, splitAir } from '../core/edit';
 import { whole } from '../core/format';
 import { roomAir } from '../core/report';
@@ -35,7 +36,7 @@ function Panel({ title, onClose, children }: { title: string; onClose: () => voi
 /** What is selected, in plain words, or null when nothing on the drawing is. */
 export function selectedName(project: Project, sel: Selection): string | null {
   if (!sel) return null;
-  if (sel.kind === 'fitting') return sel.id in calc(project).F ? 'fitting' : null;
+  if (sel.kind === 'fitting') return sel.id in calcOf(project).F ? 'fitting' : null;
   if (sel.kind === 'item') { const i = project.items.find((x) => x.id === sel.id); return i ? itemName(project.settings, i.type).toLowerCase() : null; }
   if (sel.kind === 'room') return project.rooms.some((x) => x.id === sel.id) ? 'room' : null;
   if (sel.kind === 'opening') { const o = project.openings.find((x) => x.id === sel.id); return o ? (o.kind ? OPENINGS[o.kind].label.toLowerCase() : 'wall opening') : null; }
@@ -47,7 +48,7 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
   const project = useStore((s) => s.project)!;
   const picked = useStore((s) => s.sel), sel = selection ? picked : null;
   const { preview, commit } = useStore.getState();
-  const c = useMemo(() => calc(project), [project]);
+  const c = useMemo(() => calcOf(project), [project]);
 
   const patch = <T extends { id: string }>(list: ListKey, id: string, change: Partial<T>): Project => ({
     ...project,
@@ -59,7 +60,7 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
     }),
   });
   const num = <T extends { id: string }>(list: ListKey, o: T, k: keyof T & string, label: string, min = 0) => (
-    <Field label={label} type="number" min={min} value={o[k] as number}
+    <Field label={label} type="number" min={min} value={Math.round((o[k] as number) * 1000) / 1000}
       onPreview={(v) => preview(patch<T>(list, o.id, { [k]: +v } as Partial<T>))}
       onCommit={(v) => commit(patch<T>(list, o.id, { [k]: +v } as Partial<T>))} />
   );

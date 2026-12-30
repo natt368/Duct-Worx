@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { calc } from '../../src/core/calc';
-import { addDucts, move, newRun, snapPoint } from '../../src/core/edit';
+import { addDucts, addOpening, move, newRun, snapPoint } from '../../src/core/edit';
 import { jobFittings, materials, summarize } from '../../src/core/report';
 import { exampleDustShop } from '../../src/core/sample';
 import { readProject, writeProject } from '../../src/core/schema';
@@ -73,9 +73,10 @@ describe('a run not yet joined to the unit', () => {
 });
 
 describe('duct outside the walls', () => {
-  it('can be drawn and dragged there, while a tap just outside still means the wall', () => {
+  it('can be drawn and dragged there, and is never pulled onto a wall', () => {
     const p = exampleDustShop();
-    expect(snapPoint(p, { x: 20, y: -0.6 }, 0.5).y).toBe(0);
+    expect(snapPoint(p, { x: 20, y: -0.75 }, 0.5).y).toBe(-0.75);
+    expect(snapPoint(p, { x: 48.5, y: 12 }, 0.5).x).toBe(48.5);
     expect(snapPoint(p, { x: 20, y: -6 }, 0.5).y).toBe(-6);
     expect(snapPoint(p, { x: 55, y: 35 }, 0.5)).toEqual({ x: 55, y: 35 });
     const q = addDucts(p, newRun(p, { x: 42, y: 8 }, { x: 56, y: 8 }));
@@ -119,5 +120,35 @@ describe('mistakes found on review', () => {
   it('warns when the outlet duct lies along the inlet duct', () => {
     const p = addDucts(exampleDustShop(), [{ x1: 4, y1: 8, x2: 10, y2: 8 }], { second: true });
     expect(summarize(p, calc(p)).problems.length).toBeGreaterThan(0);
+  });
+});
+
+describe('second review round', () => {
+  it('lists one adapter for two runs on one collector inlet, not two reducers', () => {
+    let p = exampleDustShop();
+    p = addDucts(p, newRun(p, { x: 4, y: 8 }, { x: 4, y: 26 }));
+    p.items.push({ id: 'pl', type: 'out', x: 4, y: 26, cfm: 600, name: 'Planer', open: '5' });
+    const c = calc(p);
+    expect(Object.keys(c.counts).filter((k) => k.startsWith('Collector inlet adapter'))).toEqual(['Collector inlet adapter, 6" to 4" + 5"']);
+    expect(jobFittings(p, c).filter((f) => f.type === 'cone' && f.label.includes('6"'))).toEqual([]);
+  });
+  it('keeps a door on its wall when it is dragged past the corner', () => {
+    const p = exampleDustShop();
+    const r = addOpening(p, { x: 40, y: -2 }, 'overhead');
+    const d = move(r.p, { kind: 'opening', id: r.id }, 30, 0, 0.5).openings.at(-1)!;
+    const along = d.vertical ? d.y : d.x, wall = d.vertical ? p.settings.width : p.settings.length;
+    expect(along - d.width / 2).toBeGreaterThanOrEqual(0);
+    expect(along + d.width / 2).toBeLessThanOrEqual(wall);
+  });
+});
+
+describe('a collector outside', () => {
+  it('draws duct along the outside of the wall without pulling it onto the wall', () => {
+    let p = exampleDustShop();
+    p.items = p.items.map((i) => (i.type === 'unit' ? { ...i, x: 10, y: -4 } : i));
+    p.ducts = [];
+    p = addDucts(p, newRun(p, { x: 10, y: -4 }, snapPoint(p, { x: 10, y: -0.75 }, 0.5)));
+    p = addDucts(p, newRun(p, { x: 10, y: -0.75 }, snapPoint(p, { x: 30, y: -0.75 }, 0.5)));
+    expect(p.ducts.map((d) => [d.y1, d.y2])).toEqual([[-4, -0.75], [-0.75, -0.75]]);
   });
 });

@@ -321,9 +321,15 @@ function one(p: Project, second: boolean): Calc {
     if (!e) {
       n.dp = 0;
       if (n.loose) continue;
+      /* two or more runs on one opening of the unit need an adapter with a port for each, sized to its duct */
+      const mouth = open[key(n)];
+      if (k.length > 1) {
+        const name = dust ? (second ? 'Collector outlet splitter' : 'Collector inlet adapter') : second ? 'Unit intake plenum' : 'Unit supply plenum';
+        add(`${name}, ${mouth ? mouth.t + ' to ' : ''}${k.map((c) => c.s.t).sort().join(' + ')}`);
+      }
       for (const c of k) {
-        const mouth = open[key(n)];
-        if (mouth && mouth.t !== c.s.t) start(c, mouth, 2.5);
+        if (k.length > 1) c.t0 = 2.5;
+        else if (mouth && mouth.t !== c.s.t) start(c, mouth, 2.5);
         else { c.t0 = 2.5; add('Unit connection, ' + c.s.t); }
         const z = itemZ[key(n)];
         if (z !== undefined && differs(z, c.z)) {

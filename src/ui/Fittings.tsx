@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { calc } from '../core/calc';
+import { calcOf } from './calcOf';
 import { flat, iso } from '../core/draw';
 import { TY, make, std, type Fitting } from '../core/fittings';
 import { inch } from '../core/format';
@@ -16,7 +16,7 @@ export function Fittings({ onSettings }: { onSettings: () => void }) {
   const project = useStore((s) => s.project)!;
   const { current, draft } = useStore();
   const { preview, commit } = useStore.getState();
-  const c = useMemo(() => calc(project), [project]);
+  const c = useMemo(() => calcOf(project), [project]);
   const [said, setSaid] = useState('');
   const [wide] = useState(() => innerWidth > 900);
   const [angle, setAngle] = useState({ yaw: -0.6, pit: 0.5 });
