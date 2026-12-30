@@ -16,16 +16,25 @@ export type Op = LineOp | TextOp;
 export function iso(b: Fitting, w: number, h: number, fs: number, yaw = -0.6, pit = 0.5): Op[] {
   const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pit), sp = Math.sin(pit);
   const pr = ([x, y, z]: Pt3): Pt3 => { const a = x * cy - y * sy, q = x * sy + y * cy; return [a, -(z * cp + q * sp), q * cp - z * sp]; };
-  const F = b.F.map((f) => f.map(pr)), all = F.flat(), x = all.map((p) => p[0]), y = all.map((p) => p[1]);
+  const F = [...(b.G ?? []), ...b.F].map((f) => f.map(pr)), all = F.flat(), x = all.map((p) => p[0]), y = all.map((p) => p[1]);
   const x0 = Math.min(...x), x1 = Math.max(...x), y0 = Math.min(...y), y1 = Math.max(...y), m = fs * 2.4;
   const k = Math.min((w - 2 * m) / (x1 - x0 || 1), (h - 2 * m) / (y1 - y0 || 1));
   const X = (p: Pt3): Pt2 => [w / 2 + (p[0] - (x0 + x1) / 2) * k, h / 2 + (p[1] - (y0 + y1) / 2) * k];
+  /* on a branch, a face seen from inside the duct is drawn darker, so openings look open */
+  const inside = [...(b.G ?? []).map(() => [1, 0, 0] as Pt3), ...b.F.map(() => b.A)], raw = [...(b.G ?? []), ...b.F];
+  const hollow = (i: number, n: number[]) => {
+    const a = inside[i];
+    if (!a) return false;
+    const c = [0, 1, 2].map((k) => raw[i].reduce((s, p) => s + p[k], 0) / raw[i].length), t = c[0] * a[0] + c[1] * a[1] + c[2] * a[2];
+    const out = pr([c[0] - a[0] * t, c[1] - a[1] * t, c[2] - a[2] * t]), toward = n[2] > 0 ? -1 : 1;
+    return toward * (n[0] * out[0] + n[1] * out[1] + n[2] * out[2]) < 0;
+  };
   return [
-    ...F.map((f) => {
-      const u = f[1].map((v, i) => v - f[0][i]), v = f[f.length - 1].map((z, i) => z - f[0][i]);
+    ...F.map((f, i) => {
+      const u = f[1].map((v, k) => v - f[0][k]), v = f[f.length - 1].map((z, k) => z - f[0][k]);
       const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
       const l = Math.hypot(...n) || 1, s = Math.abs(n[0] * 0.35 - n[1] * 0.75 - n[2] * 0.55) / l;
-      return { d: f.reduce((a, p) => a + p[2], 0) / f.length, op: { p: f.map(X), z: 1 as const, s: 'face' as const, f: Math.min(1, 0.42 + 0.55 * s) } };
+      return { d: f.reduce((a, p) => a + p[2], 0) / f.length, op: { p: f.map(X), z: 1 as const, s: 'face' as const, f: hollow(i, n) ? 0.16 + 0.2 * s : Math.min(1, 0.42 + 0.55 * s) } };
     }).sort((a, c) => c.d - a.d).map((z) => z.op),
     ...b.M.map(([p, t]): Op => { const q = X(pr(p)); return { t, x: q[0], y: q[1] + fs * 0.35, sz: fs, a: 'middle' }; }),
   ];
