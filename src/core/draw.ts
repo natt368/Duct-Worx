@@ -1,5 +1,6 @@
 /* Drawings are lists of lines and text, painted to the screen or to a PDF. Ported from prototype.html. */
 import type { Calc } from './calc';
+import { faceOf } from './calc';
 import type { Fitting, Pt2, Pt3 } from './fittings';
 import { inch, whole } from './format';
 import { SHEET_WIDTH, type Layout } from './nest';
@@ -118,8 +119,9 @@ export function planSheet(p: Project, c: Calc, date: string): Op[] {
     if (e.net * k > 24) { if (v) t(e.s.t, e.mid, d + 5, 0, 7, 1); else t(e.s.t, e.mid, 0, -d); }
   });
   p.items.forEach((i) => {
-    const z = i.type === 'unit' ? 5 : 2;
-    o.push({ p: box(i.x - z / 2, i.y - z / 2, z, z), z: 1, s: 'cut', f: i.type === 'unit' ? 0.55 : 1 });
+    const face = i.type === 'out' ? faceOf(i) : null;
+    const w = face?.w ?? (i.type === 'unit' ? 5 : 2), z = face?.d ?? (i.type === 'unit' ? 5 : 2);
+    o.push({ p: box(i.x - w / 2, i.y - z / 2, w, z), z: 1, s: 'cut', f: i.type === 'unit' ? 0.55 : 1 });
     t(`${i.type === 'out' ? '' : ITEM_NAME[i.type] + ' '}${whole(i.cfm)} CFM`, i, 0, (z * k) / 2 + 9);
     if (i.name) t(i.name, i, 0, (-z * k) / 2 - 4);
   });

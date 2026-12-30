@@ -48,6 +48,12 @@ export const onDuct = (p: XY, d: Pick<Duct, 'x1' | 'y1' | 'x2' | 'y2'>): boolean
 export const key = (p: XY): string => p.x + ',' + p.y;
 export const ductEnds = (d: Pick<Duct, 'x1' | 'y1' | 'x2' | 'y2'>): [XY, XY] => [{ x: d.x1, y: d.y1 }, { x: d.x2, y: d.y2 }];
 
+/** The size typed for an outlet, in feet as it sits on the plan: w is left to right, d is top to bottom. */
+export function faceOf(i: { open?: string }): { w: number; d: number; round: boolean } | null {
+  const s = i.open ? parseSize(i.open) : null;
+  return s && { w: s.w / 12, d: (s.h ?? s.w) / 12, round: !!s.r };
+}
+
 export function calc(p: Project): Calc {
   const set = p.settings;
   const pts: XY[] = [...p.ducts.flatMap(ductEnds), ...p.items.filter((i) => i.type !== 'fan')];
@@ -170,12 +176,13 @@ export function calc(p: Project): Calc {
     const par = n.par!;
     const turn = par.inn && vert(par.inn) !== vert(e) && !differs(par.inn.z, e.z), u = dir(e);
     n.dp = par.dp + e.loss + (e.len * friction(e.q, e.s.de)) / 100 + (turn ? (par.kids.length > 1 ? LOSS.branch : LOSS.elbow) * velocityPressure(e.v) : 0);
-    let drop = 0;
+    let drop = 0, fall: Riser | undefined;
     const dz = n.out ? itemZ[key(n)] : undefined;
     if (dz !== undefined && differs(dz, e.z)) {
       const own = k.length ? sizeFor(n.own, set) : e.s;
       const r = vertical(n, e.z, dz, own, n.own, e.duct, u, undefined);
       drop = lossIn(r, n.own);
+      if (!k.length) fall = r;
       if (k.length) add(`Take-off for a drop, ${own.t} (lay out on site)`);
       else climbs.push({ e, rc: r.rc });
     }
@@ -191,7 +198,9 @@ export function calc(p: Project): Calc {
       if (!n.out) { cap(e.s); stubs.push({ n: { x: n.x, y: n.y }, u, len: 0, s: e.s, z: e.z, duct: e.duct, cap: true }); }
       else {
         const o = open[key(n)], t = o && trans(e.s, o);
-        if (t) { e.t1 = t.par.L / 12; e.te = { L: e.t1, a: e.s.w, b: o.w, f: t.label }; }
+        /* on a drop the transition goes at the bottom of it, not on the level run above */
+        if (t && fall) fall.net = Math.max(0, fall.net - t.par.L / 12);
+        else if (t) { e.t1 = t.par.L / 12; e.te = { L: e.t1, a: e.s.w, b: o.w, f: t.label }; }
       }
       continue;
     }

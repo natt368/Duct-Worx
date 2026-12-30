@@ -1,6 +1,6 @@
 /* The 2D drawing. Coordinates are feet; `view` says which part of the building is on screen. */
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { calc, ductEnds, key, type Calc, type XY } from '../core/calc';
+import { calc, ductEnds, faceOf, key, type Calc, type XY } from '../core/calc';
 import { DEFAULT_CFM, addDucts, connect, dragEnd, exactEnd, inBuilding, itemAt, move, onWall, quant, resizeRoom, route, snapPoint, straighten, type Ref } from '../core/edit';
 import { feet, parseFeet, whole } from '../core/format';
 import { newId, type Duct, type Project } from '../core/types';
@@ -399,10 +399,24 @@ const Drawing = memo(function Drawing({ project: P, c, k, sel }: { project: Proj
       {P.items.map((o) => {
         const h = isSel('item', o.id), off = o.type === 'out' && !c.N[key(o)]?.hit;
         const z = Math.max(o.type === 'unit' ? 5 : 2, (o.type === 'unit' ? 34 : 18) / k), col = o.type === 'fan' || off ? 'var(--fan)' : 'var(--duct)', q = z * 0.35;
+        /* an outlet with a size typed in is drawn that size */
+        const face = o.type === 'out' ? faceOf(o) : null;
+        const w = face ? Math.max(face.w, 6 / k) : z, d = face ? Math.max(face.d, 6 / k) : z, edge = h ? 'var(--ink)' : col, thick = (h ? 4 : 2) / k;
+        const reachW = Math.max(w, 12 / k), reachD = Math.max(d, 12 / k);
         return (
           <g key={o.id} data-k="item" data-id={o.id}>
-            <rect x={o.x - z / 2 - 6 / k} y={o.y - z / 2 - 6 / k} width={z + 12 / k} height={z + 12 / k} fill="transparent" />
-            {o.type === 'fan' ? (
+            <rect x={o.x - reachW / 2 - 6 / k} y={o.y - reachD / 2 - 6 / k} width={reachW + 12 / k} height={reachD + 12 / k} fill="transparent" />
+            {face?.round ? (
+              <>
+                <circle data-testid="face" cx={o.x} cy={o.y} r={w / 2} fill="var(--sheet)" stroke={edge} strokeWidth={thick} />
+                <path d={`M${o.x - w * 0.354} ${o.y - w * 0.354}l${w * 0.707} ${w * 0.707}m0 ${-w * 0.707}l${-w * 0.707} ${w * 0.707}`} stroke={col} strokeWidth={lw} />
+              </>
+            ) : face ? (
+              <>
+                <rect data-testid="face" x={o.x - w / 2} y={o.y - d / 2} width={w} height={d} fill="var(--sheet)" stroke={edge} strokeWidth={thick} />
+                <path d={`M${o.x - w / 2} ${o.y - d / 2}l${w} ${d}m0 ${-d}l${-w} ${d}`} stroke={col} strokeWidth={lw} />
+              </>
+            ) : o.type === 'fan' ? (
               <>
                 <circle cx={o.x} cy={o.y} r={z / 2} fill="var(--sheet)" stroke={col} strokeWidth={(h ? 4 : 2) / k} />
                 {[0, 120, 240].map((a) => <path key={a} d={`M${o.x} ${o.y}q${q} ${-q * 0.2} ${q * 0.5} ${-q}q${-q * 0.7} 0 ${-q * 0.5} ${q}`} fill={col} transform={`rotate(${a} ${o.x} ${o.y})`} />)}
@@ -427,7 +441,7 @@ const Drawing = memo(function Drawing({ project: P, c, k, sel }: { project: Proj
           : <Label key={i} x={x} y={y - o} fs={fs} k={k}>{e.s.t}</Label>;
       })}
       {P.items.map((o) => {
-        const z = Math.max(o.type === 'unit' ? 5 : 2, (o.type === 'unit' ? 34 : 18) / k);
+        const z = (o.type === 'out' ? faceOf(o)?.d : undefined) ?? Math.max(o.type === 'unit' ? 5 : 2, (o.type === 'unit' ? 34 : 18) / k);
         return (
           <g key={o.id}>
             {(k >= 6 || o.type !== 'out' || isSel('item', o.id)) && <Label x={o.x} y={o.y + z / 2 + fs * 1.25} fs={fs} k={k}>{whole(o.cfm) + ' CFM'}</Label>}
