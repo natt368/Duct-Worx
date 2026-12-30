@@ -3,7 +3,7 @@ import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { calc } from '../core/calc';
+import { calc, faceOf } from '../core/calc';
 import { whole } from '../core/format';
 import { solids, type Part } from '../core/solid';
 import type { Item } from '../core/types';
@@ -248,7 +248,8 @@ export default function View3D({ onLost }: { onLost: () => void }) {
           const on = isSel('item', i.id), pickIt: Selection = { kind: 'item', id: i.id };
           const z = heightOf(i);
           if (i.type === 'unit') return <Box key={i.id} x={i.x - 2.5} y={i.y - 2.5} z={Math.max(0, z - 2)} w={5} d={5} h={4} color={on ? col.sel : col.fit} sel={pickIt} />;
-          if (i.type === 'out') return <Box key={i.id} x={i.x - 0.8} y={i.y - 0.8} z={z - 0.15} w={1.6} d={1.6} h={0.3} color={on ? col.sel : c.N[i.x + ',' + i.y]?.hit ? col.ink : col.bad} sel={pickIt} />;
+          const face = i.type === 'out' ? faceOf(i) : null, fw = face?.w ?? 1.6, fd = face?.d ?? 1.6;
+          if (i.type === 'out') return <Box key={i.id} x={i.x - fw / 2} y={i.y - fd / 2} z={z - 0.15} w={fw} d={fd} h={0.3} color={on ? col.sel : c.N[i.x + ',' + i.y]?.hit ? col.ink : col.bad} sel={pickIt} />;
           return <Box key={i.id} x={i.x - 1.2} y={i.y - 1.2} z={z - 0.5} w={2.4} d={2.4} h={1} color={on ? col.sel : col.fan} sel={pickIt} />;
         })}
         {show.arrows && c.E.filter((e) => e.used && e.q && e.net > 3).map((e, i) => {

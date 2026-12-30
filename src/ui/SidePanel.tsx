@@ -84,7 +84,13 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
     if (o) return (
       <Panel key={o.id} onClose={onClose} title={ITEM_NAME[o.type]}>
         {num<Item>('items', o, 'cfm', 'Airflow, CFM')}
-        {o.type !== 'fan' && str<Item>('items', o, 'open', o.type === 'unit' ? 'Unit opening, in (14 or 20x12)' : 'Grille or boot opening, in', 'Same as the duct', sizeCheck)}
+        {o.type !== 'fan' && str<Item>('items', o, 'open', o.type === 'unit' ? 'Unit opening, in (14 or 20x12)' : 'Outlet size, in (24x12 or 14)', 'Same as the duct', sizeCheck)}
+        {o.type === 'out' && (
+          <>
+            <p className="mut">The first number runs left to right on the plan. A size different from the duct adds a transition to the materials.</p>
+            <p><button onClick={() => commit({ ...project, items: project.items.map((i) => { if (i.type !== 'out') return i; const n = { ...i, open: o.open }; if (!o.open) delete n.open; return n; }) })}>Use this size for all outlets</button></p>
+          </>
+        )}
         {optional<Item>('items', o, 'z', 'Height above floor, ft', o.type === 'fan' ? 'Near the top of the wall' : 'Same as the duct')}
         {o.type === 'out' && (
           <p><button onClick={() => commit({ ...project, items: project.items.map((i) => { if (i.type !== 'out') return i; const n = { ...i, z: o.z }; if (o.z === undefined) delete n.z; return n; }) })}>Use this height for all outlets</button></p>

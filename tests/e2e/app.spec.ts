@@ -522,3 +522,15 @@ test('connect: tap two ducts that are apart and the run between them is drawn', 
   await click(page, 50, 30);
   await expect(page.getByText('Those two are already connected.')).toBeVisible();
 });
+
+test('outlet size: typed inches change the outlet drawn on the plan', async ({ page }) => {
+  await newProject(page, 'Outlet size');
+  await tool(page, 'Outlet');
+  await click(page, 40, 20);
+  const box = page.locator('aside').getByLabel('Outlet size, in (24x12 or 14)');
+  await box.fill('96x48');
+  await box.press('Enter');
+  const face = page.getByTestId('face');
+  await expect(face).toHaveAttribute('width', '8');
+  await expect(face).toHaveAttribute('height', '4');
+});
