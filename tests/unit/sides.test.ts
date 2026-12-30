@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { calc } from '../../src/core/calc';
-import { addDucts, move, newRun } from '../../src/core/edit';
+import { addDucts, move, newRun, snapPoint } from '../../src/core/edit';
 import { jobFittings, materials, summarize } from '../../src/core/report';
 import { exampleDustShop } from '../../src/core/sample';
 import { readProject, writeProject } from '../../src/core/schema';
@@ -69,5 +69,19 @@ describe('a run not yet joined to the unit', () => {
     expect(c.risers).toEqual([]);
     expect(summarize(p, c).problems.map((x) => x.text).join()).toMatch(/carry no air/);
     for (const q of solids(p, c)) expect(q.positions.every(Number.isFinite)).toBe(true);
+  });
+});
+
+describe('duct outside the walls', () => {
+  it('can be drawn and dragged there, while a tap just outside still means the wall', () => {
+    const p = exampleDustShop();
+    expect(snapPoint(p, { x: 20, y: -0.6 }, 0.5).y).toBe(0);
+    expect(snapPoint(p, { x: 20, y: -6 }, 0.5).y).toBe(-6);
+    expect(snapPoint(p, { x: 55, y: 35 }, 0.5)).toEqual({ x: 55, y: 35 });
+    const q = addDucts(p, newRun(p, { x: 42, y: 8 }, { x: 56, y: 8 }));
+    expect(calc(q).E.some((e) => e.b.x === 56 || e.a.x === 56)).toBe(true);
+    expect(summarize(q, calc(q)).problems.map((x) => x.text).join()).not.toContain('outside the building');
+    const moved = move(q, { kind: 'duct', id: q.ducts.at(-1)!.id }, 0, -14, 0.5);
+    expect(Math.min(...moved.ducts.map((d) => d.y1))).toBeLessThan(0);
   });
 });

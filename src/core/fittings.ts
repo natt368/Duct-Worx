@@ -10,7 +10,7 @@ export interface Built {
   P: RawPiece[];
   F: Pt3[][];
   /** what the piece sits on (the main under a branch): drawn, but not part of it */
-  G?: Pt3[][];
+  over?: number; G?: Pt3[][];
   /** which way the branch points (its main lies along x), so the insides can be shaded darker */
   A?: Pt3;
   K: [string, string][];
@@ -500,6 +500,8 @@ TY.wye = {
     const end = A * 1.1, F = [...tap.F, ...(reducer?.F.map((q) => q.map(([x, y, z]): Pt3 => [end + z, x, y])) ?? [])];
     return {
       ...tap,
+      /* the faces up to here are the branch; the reducer after them is drawn along with the body */
+      over: tap.F.length,
       P: [{ name: 'Body', qty: 1, ...rects(PI * dia(A, m), M, s, e) }, ...tap.P, ...(reducer ? reducer.P.map((p) => ({ ...p, name: 'Inlet reducer' })) : [])],
       F,
       K: [['Outlet', inch(A) + ' dia.'], ['Inlet', inch(B) + ' dia.'], ['Branch', inch(d) + ' dia.'], ['Angle', a + '°'], ['Body length', inch(M)], ['Branch length on centre', inch(L)],

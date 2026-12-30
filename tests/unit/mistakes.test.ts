@@ -39,6 +39,9 @@ describe('slips that would cost money', () => {
     const p = run(unit(), { x: 10, y: 20 }, { x: 70, y: 20 });
     expect(said(p)).not.toContain('outside the building');
     p.settings.length = 30;
+    /* duct is allowed out there; an outlet left out there is not */
+    expect(said(p)).not.toContain('outside the building');
+    p.items.push({ id: 'far', type: 'out', x: 70, y: 20, cfm: 100, name: '' });
     expect(said(p)).toContain('outside the building');
     const q = run(run(unit(), { x: 10, y: 20 }, { x: 40, y: 20 }), { x: 25, y: 20 }, { x: 25, y: 34 });
     q.ducts[0].size = '8'; q.ducts[1].size = '30';
