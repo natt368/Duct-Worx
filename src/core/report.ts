@@ -28,16 +28,20 @@ export type MatRow = [item: string, amount: string, weight: string];
 export function materials(p: Project, c: Calc): MatRow[] {
   const s = p.settings, lb = WEIGHT_PER_FT2[s.gauge], by: Record<string, { l: number; n: number; d: number; c: number }> = {};
   let tot = 0;
+  /* a short piece beside a fitting is cut with the run it continues, not from a joint of its own */
+  const short: Record<string, { s: Calc['extra'][number]['s']; len: number }> = {};
+  for (const x of c.extra) (short[x.duct + '|' + x.s.t] ??= { s: x.s, len: 0 }).len += x.len;
+  const count = (s: Calc['extra'][number]['s'], len: number) => {
+    const b = (by[s.t] ??= { l: 0, n: 0, d: s.de, c: s.r ? (Math.PI * s.w) / 12 : (s.w + s.h!) / 6 });
+    b.l += len;
+    b.n += Math.ceil(len / 5 - 0.01);
+  };
   c.E.forEach((e) => {
-    const b = (by[e.s.t] ??= { l: 0, n: 0, d: e.s.de, c: e.s.r ? (Math.PI * e.s.w) / 12 : (e.s.w + e.s.h!) / 6 });
-    b.l += e.net;
-    b.n += Math.ceil(e.net / 5 - 0.01);
+    const k = e.duct + '|' + e.s.t, more = short[k]?.len ?? 0;
+    delete short[k];
+    count(e.s, e.net + more);
   });
-  c.extra.forEach((x) => {
-    const b = (by[x.s.t] ??= { l: 0, n: 0, d: x.s.de, c: x.s.r ? (Math.PI * x.s.w) / 12 : (x.s.w + x.s.h!) / 6 });
-    b.l += x.len;
-    b.n += Math.ceil(x.len / 5 - 0.01);
-  });
+  Object.values(short).forEach((x) => count(x.s, x.len));
   c.risers.forEach((v) => {
     const b = (by[v.s.t] ??= { l: 0, n: 0, d: v.s.de, c: v.s.r ? (Math.PI * v.s.w) / 12 : (v.s.w + v.s.h!) / 6 });
     b.l += v.net;
@@ -174,6 +178,7 @@ export function summarize(p: Project, c: Calc): Summary {
   if (c.plainTees.length) say(`${c.plainTees.length} branch${many(c.plainTees.length, '', 'es')} leave at a different height, so ${many(c.plainTees.length, 'it is', 'they are')} counted as a straight 90° tap, not a Y.`, ducts(c.plainTees.map((duct) => ({ duct }))));
   const unused = Object.keys(p.fittingOverrides).filter((k) => !c.F[k]);
   if (unused.length) say(`Settings you changed by hand are no longer used, because the fitting changed size: ${unused.join('; ')}. Check that fitting in Fittings.`);
+  if (c.kinks.length) say(`The main bends a little where a branch leaves it (${c.kinks.map((k) => k.deg + '°').join(', ')}). No elbow is counted for that. Straighten the main, or move the bend away from the branch.`, ducts(c.kinks));
   if (c.skewed.length) say(`${c.skewed.length} angled branch${many(c.skewed.length, '', 'es')} on rectangular duct ${many(c.skewed.length, 'has', 'have')} only a square (90°) pattern. Lay ${many(c.skewed.length, 'it', 'them')} out on site.`, ducts(c.skewed.map((duct) => ({ duct }))));
   if (c.loop) say('Two ducts form a loop, so airflow there is only a guess. Remove one link.');
   const over = c.E.filter((e) => {

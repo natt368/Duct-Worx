@@ -137,9 +137,40 @@ describe('angled duct mistakes that would cost money', () => {
 
   it('attaches on the machine’s side when the collector is partway along the main', () => {
     const p = blank(true);
-    p.items = [unit(60, 20, 1200), out('l', 5, 20, 400, '4'), out('r', 75, 20, 400, '4'), out('b', 70, 30, 400, '4')];
+    p.items = [unit(60, 20, 1200), out('l', 5, 20, 400, '4'), out('r', 75, 20, 400, '4'), out('b', 70, 30, 400, '4'), out('n', 72, 25, 400, '4')];
     p.ducts = [{ id: 'm', x1: 5, y1: 20, x2: 75, y2: 20 }];
-    const [s] = newRun(p, { x: 62, y: 20 }, { x: 70, y: 30 });
-    expect(s).toEqual({ x1: 60, y1: 20, x2: 70, y2: 30 });
+    const [s] = newRun(p, { x: 68, y: 20 }, { x: 72, y: 25 });
+    expect(s).toEqual({ x1: 67, y1: 20, x2: 72, y2: 25 });
+    /* the 45° point would be the collector itself, so it is left as drawn */
+    expect(newRun(p, { x: 62, y: 20 }, { x: 70, y: 30 })[0]).toEqual({ x1: 62, y1: 20, x2: 70, y2: 30 });
+  });
+});
+
+describe('second review', () => {
+  const job = () => {
+    const p = blank(true);
+    p.items = [unit(5, 20, 1200), out('far', 45, 20, 400, '4'), out('b', 25, 30, 400, '4')];
+    p.ducts = [{ id: 'm', x1: 5, y1: 20, x2: 45, y2: 20 }, { id: 'br', x1: 15, y1: 20, x2: 25, y2: 30 }];
+    return p;
+  };
+  it('keeps a branch at 45° when the main or the machine is moved', () => {
+    for (const [ref, dx, dy] of [[{ kind: 'duct', id: 'm' }, 0, 3], [{ kind: 'item', id: 'b' }, 4, 0]] as const) {
+      const next = move(job(), ref, dx, dy, 0.25), br = next.ducts.find((d) => d.id === 'br')!;
+      expect(br.x2 - br.x1).toBeCloseTo(br.y2 - br.y1, 2);
+      expect(calc(next).E.every((e) => e.used)).toBe(true);
+    }
+  });
+  it('does not count a joint for every short piece', () => {
+    const p = job(), c = calc(p);
+    c.E.length = 0;
+    c.extra.push(...[1, 2, 3].map(() => ({ s: c.extra[0]?.s ?? { t: '4"', r: true as const, w: 4, de: 4, area: 0.087 }, len: 0.1, duct: 'm' })));
+    expect(materials(p, c).map((r) => r[1]).join()).toContain('(1 × 5 ft joints)');
+  });
+  it('treats a slightly kinked main as the main, and says so', () => {
+    const p = job();
+    p.items[1] = out('far', 45, 23, 400, '4');
+    p.ducts = [{ id: 'm', x1: 5, y1: 20, x2: 15, y2: 20 }, { id: 'm2', x1: 15, y1: 20, x2: 45, y2: 23 }, { id: 'br', x1: 15, y1: 20, x2: 25, y2: 30 }];
+    expect(summarize(p, calc(p)).problems.map((x) => x.text).join()).toMatch(/bends a little/);
+    expect(jobFittings(p).some((f) => f.type === 'tap' || f.type === 'rcap')).toBe(false);
   });
 });
