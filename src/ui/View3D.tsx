@@ -297,7 +297,7 @@ export default function View3D({ onLost }: { onLost: () => void }) {
   const tap = (px: number, py: number) => {
     const found = aim.current?.at(px, py);
     if (!found) { setSaid(surface === 'walls' ? 'Tap the inside of a wall.' : 'Tap on the drawing.'); return; }
-    const flat = found.on ? found : { ...found, ...snapPoint(project, found, 0.5, false) };
+    const flat = found.on ? found : { ...found, ...snapPoint(project, found, 0.5) };
     if (!start) { setStart(flat); setSaid(''); return; }
     if (Math.hypot(flat.x - start.x, flat.y - start.y) < 0.5) { setSaid('For straight up or down, draw the next run at the new height: the riser is added where it starts. Tap a point off to the side.'); return; }
     const segs = newRun(project, start, flat);

@@ -32,12 +32,21 @@ export function iso(b: Fitting, w: number, h: number, fs: number, yaw = -0.6, pi
     return toward * (n[0] * out[0] + n[1] * out[1] + n[2] * out[2]) < 0;
   };
   return [
-    ...F.map((f, i) => {
+    ...F.flatMap((f, i) => {
       const u = f[1].map((v, k) => v - f[0][k]), v = f[f.length - 1].map((z, k) => z - f[0][k]);
       const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
-      const l = Math.hypot(...n) || 1, s = Math.abs(n[0] * 0.35 - n[1] * 0.75 - n[2] * 0.55) / l;
-      return { d: f.reduce((a, p) => a + p[2], 0) / f.length, op: { p: f.map(X), z: 1 as const, s: 'face' as const, f: hollow(i, n) ? 0.16 + 0.2 * s : Math.min(1, 0.42 + 0.55 * s) } };
-    }).sort((a, c) => c.d - a.d).map((z) => z.op),
+      const l = Math.hypot(...n) || 1, s = Math.abs(n[0] * 0.35 - n[1] * 0.75 - n[2] * 0.55) / l, open = hollow(i, n), shade = open ? 0.16 + 0.2 * s : Math.min(1, 0.42 + 0.55 * s);
+      const face = (p: Pt3[], layer: number) => ({ layer, d: p.reduce((a, q) => a + q[2], 0) / p.length, op: { p: p.map(X), z: 1 as const, s: 'face' as const, f: shade } });
+      /*
+       * A branch stands on the outside of its main. Seen from above, what faces you goes over the main; of the far wall, the half
+       * by the saddle goes under it and the half by the mouth over it. Seen from below, the main covers the whole branch.
+       */
+      if (!b.G || i < b.G.length || i - b.G.length >= (b.over ?? b.F.length)) return [face(f, 0)];
+      if (pit < 0) return [face(f, -1)];
+      if (!open || f.length !== 4) return [face(f, 2)];
+      const half = (p: Pt3, q: Pt3): Pt3 => [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2, (p[2] + q[2]) / 2], l1 = half(f[1], f[2]), l0 = half(f[0], f[3]);
+      return [face([f[0], f[1], l1, l0], -1), face([l0, l1, f[2], f[3]], 1)];
+    }).sort((a, c) => a.layer - c.layer || c.d - a.d).map((z) => z.op),
     ...b.M.map(([p, t]): Op => { const q = X(pr(p)); return { t, x: q[0], y: q[1] + fs * 0.35, sz: fs, a: 'middle' }; }),
   ];
 }

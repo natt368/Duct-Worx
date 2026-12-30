@@ -19,9 +19,15 @@ export const inBuilding = (p: Project, v: XY): XY => ({
 export const anywhere = (p: Project, v: XY): XY => ({ x: snapValue(v.x, p.settings.snap), y: snapValue(v.y, p.settings.snap) });
 /** The box that holds the building and everything placed around it, for fitting a drawing to the page. */
 export function extent(p: Project): { x0: number; y0: number; x1: number; y1: number } {
-  const xs = [0, p.settings.length, ...p.items.map((i) => i.x)], ys = [0, p.settings.width, ...p.items.map((i) => i.y)];
+  const xs = [0, p.settings.length, ...p.items.map((i) => i.x), ...p.ducts.flatMap((d) => [d.x1, d.x2])], ys = [0, p.settings.width, ...p.items.map((i) => i.y), ...p.ducts.flatMap((d) => [d.y1, d.y2])];
   return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
 }
+
+/** Duct may run outside. A tap within a foot of a wall still means the wall; further out means outdoors. */
+export const ductSpot = (p: Project, v: XY): XY => {
+  const inside = inBuilding(p, v), free = anywhere(p, v), { length: L, width: W } = p.settings;
+  return { x: v.x < -1 || v.x > L + 1 ? free.x : inside.x, y: v.y < -1 || v.y > W + 1 ? free.y : inside.y };
+};
 
 /** Snap to a unit or outlet, then to a duct, then to the grid. `reach` is the finger/mouse radius in feet. */
 export function snapPoint(p: Project, v: XY, reach: number, items = true, skip: string[] = []): XY {
@@ -34,7 +40,7 @@ export function snapPoint(p: Project, v: XY, reach: number, items = true, skip: 
       }
     if (best) return { x: best.x, y: best.y };
   }
-  const q = inBuilding(p, v);
+  const q = items ? ductSpot(p, v) : inBuilding(p, v);
   /* a duct end close by wins: stopping a few inches short of it would leave a stub with a false cap or branch */
   let end: XY | undefined, ed = Math.max(0.5, reach);
   for (const d of p.ducts)
@@ -313,9 +319,9 @@ function shift(from: Project, ref: Ref, dx: number, dy: number, reach: number): 
     for (const d of p.ducts)
       if (!slanted(d) && (d.x1 === d.x2) === v && d[`${c}1`] === o[`${c}1`] && p.ducts.some((j) => run.has(j.id) && touch(j, d))) run.add(d.id);
   }
-  const lim = v ? s.length : s.width, was = o[`${c}1`];
-  /* a run that is already outside, to reach a unit on its pad, stays free to be out there */
-  const by = v ? dx : dy, g = by ? quant(Math.min(Math.max(lim, was), Math.max(Math.min(0, was), snapValue(was + by, s.snap)))) - was : 0;
+  const was = o[`${c}1`];
+  /* duct may be carried out through a wall */
+  const by = v ? dx : dy, g = by ? quant(snapValue(was + by, s.snap)) - was : 0;
   const G = p.ducts.filter((d) => run.has(d.id)).map((d) => ({ ...d }));
   for (const i of p.items) if (i.type !== 'fan' && G.some((d) => onDuct(i, d))) i[c] = quant(i[c] + g);
   for (const d of p.ducts) {
