@@ -329,6 +329,33 @@ export function dragEnd(from: Project, ductId: string, end: 0 | 1, to: XY, reach
   return p;
 }
 
+/**
+ * Put the building's walls somewhere else: left, top, right and bottom are where they go, in feet as measured now.
+ * Everything drawn, and the floor plan picture, stays put; the walls are what move. Coordinates are counted from the
+ * top left corner, so moving that corner renumbers everything else.
+ */
+export function resizeBuilding(from: Project, left: number, top: number, right: number, bottom: number): { p: Project; left: number; top: number } {
+  const p = structuredClone(from), s = p.settings;
+  /* the size the app accepts */
+  const size = (v: number) => Math.min(600, Math.max(10, quant(v)));
+  const L = size(right - left), W = size(bottom - top);
+  /* when a size hits its limit, the wall that was not dragged stays */
+  const l = quant(left !== 0 && right === from.settings.length ? right - L : left), t = quant(top !== 0 && bottom === from.settings.width ? bottom - W : top);
+  s.length = L;
+  s.width = W;
+  const by = <T extends XY>(z: T) => { z.x = quant(z.x - l); z.y = quant(z.y - t); };
+  p.rooms.forEach(by);
+  p.items.forEach(by);
+  p.ducts.forEach((d) => { d.x1 = quant(d.x1 - l); d.x2 = quant(d.x2 - l); d.y1 = quant(d.y1 - t); d.y2 = quant(d.y2 - t); });
+  if (p.background) { p.background.x -= l; p.background.y -= t; }
+  /* doors belong to their wall */
+  p.openings.forEach((o) => {
+    if (o.vertical) { o.x = o.x > from.settings.length / 2 ? L : 0; o.y = quant(Math.min(W, Math.max(0, o.y - t))); }
+    else { o.y = o.y > from.settings.width / 2 ? W : 0; o.x = quant(Math.min(L, Math.max(0, o.x - l))); }
+  });
+  return { p, left: l, top: t };
+}
+
 /** Nearest point on an outside wall, for doors and other wall openings. */
 export function onWall(p: Project, v: XY): { x: number; y: number; vertical: boolean } {
   const { length: L, width: W } = p.settings, q = inBuilding(p, v);

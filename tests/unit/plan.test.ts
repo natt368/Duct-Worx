@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { calc } from '../../src/core/calc';
 import { fittingSheet, materialSheets, planSheet } from '../../src/core/draw';
-import { addDucts, dragEnd, move, route } from '../../src/core/edit';
+import { addDucts, dragEnd, move, resizeBuilding, route } from '../../src/core/edit';
 import { pdf } from '../../src/core/pdf';
 import { jobFittings, materials, summarize } from '../../src/core/report';
 import { exampleShop } from '../../src/core/sample';
@@ -96,5 +96,24 @@ describe('job PDF', () => {
     const out = new TextDecoder('latin1').decode(pdf(pages));
     expect(out.startsWith('%PDF-1.4')).toBe(true);
     expect(out).toContain(`/Count ${pages.length}`);
+  });
+});
+
+describe('dragging the building outline', () => {
+  it('moves the walls while the picture and everything drawn stay put', () => {
+    const p = newProject('p', { length: 40, width: 30 });
+    p.background = { data: 'data:image/png;base64,AAAA', w: 100, h: 100, x: 0, y: 0, ftPerPx: 0.4, fade: 0.6 };
+    p.items = [{ id: 'o', type: 'out', x: 20, y: 10, cfm: 500, name: '' }];
+    p.ducts = [{ id: 'd', x1: 5, y1: 10, x2: 20, y2: 10 }];
+    p.openings = [{ id: 'w', name: '', x: 40, y: 12, width: 3, vertical: true }];
+    const r = resizeBuilding(p, -5, 2, 50, 30);
+    expect([r.p.settings.length, r.p.settings.width]).toEqual([55, 28]);
+    expect([r.p.items[0].x, r.p.items[0].y, r.p.background!.x, r.p.background!.y]).toEqual([25, 8, 5, -2]);
+    expect([r.p.ducts[0].x1, r.p.ducts[0].y1]).toEqual([10, 8]);
+    expect([r.p.openings[0].x, r.p.openings[0].y]).toEqual([55, 10]);
+  });
+  it('stops at the smallest size without sliding the other wall', () => {
+    const r = resizeBuilding(newProject('p', { length: 40, width: 30 }), 38, 0, 40, 30);
+    expect([r.p.settings.length, r.left]).toEqual([10, 30]);
   });
 });
