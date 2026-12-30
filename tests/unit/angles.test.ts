@@ -1,0 +1,80 @@
+import { describe, expect, it } from 'vitest';
+import { calc, onDuct } from '../../src/core/calc';
+import { addDucts, newRun, straighten } from '../../src/core/edit';
+import { jobFittings, materials, summarize } from '../../src/core/report';
+import { newProject, readProject, writeProject } from '../../src/core/schema';
+import { solids } from '../../src/core/solid';
+import { DUST, type Item, type Project } from '../../src/core/types';
+
+const blank = (dust = false): Project => newProject('Angles', dust ? DUST : { length: 80, width: 60, shape: 'round' });
+const unit = (x: number, y: number, cfm = 2000): Item => ({ id: 'u', type: 'unit', x, y, cfm, name: '' });
+const out = (id: string, x: number, y: number, cfm = 400, open?: string): Item => ({ id, type: 'out', x, y, cfm, name: '', ...(open && { open }) });
+const run = (p: Project, a: [number, number], b: [number, number]) => addDucts(p, newRun(p, { x: a[0], y: a[1] }, { x: b[0], y: b[1] }));
+const whole = (p: Project) => { for (const q of solids(p, calc(p))) expect(q.positions.every(Number.isFinite)).toBe(true); };
+
+describe('duct at any angle', () => {
+  it('measures a slanted run by its true length and keeps it in the file', () => {
+    let p = blank();
+    p.items.push(unit(10, 10, 400), out('a', 40, 50));
+    p = run(p, [10, 10], [40, 50]);
+    expect(p.ducts).toHaveLength(1);
+    expect(calc(p).E[0].len).toBeCloseTo(50, 6);
+    expect(readProject(writeProject(p)).ducts).toEqual(p.ducts);
+    expect(summarize(p, calc(p)).problems.filter((q) => !q.text.includes('exhaust'))).toEqual([]);
+  });
+
+  it('puts an elbow of the right angle where the duct turns', () => {
+    let p = blank();
+    p.items.push(unit(10, 10), out('a', 50, 30));
+    p = run(run(p, [10, 10], [30, 10]), [30, 10], [50, 30]);
+    const q = jobFittings(p).find((f) => f.type === 'relb')!;
+    expect(q.label).toMatch(/^45° round elbow/);
+    expect(q.par.a).toBe(45);
+    const c = calc(p), setback = (q.par.R / 12) * Math.tan(Math.PI / 8);
+    expect(c.E.reduce((s, e) => s + e.net, 0)).toBeCloseTo(20 + Math.hypot(20, 20) - 2 * setback - 2.5, 2); // 2.5 ft is the unit connection
+    whole(p);
+  });
+
+  it('snaps a nearly-45 drag to exactly 45', () => {
+    const to = straighten(blank(), { x: 10, y: 10 }, { x: 30, y: 30.25 }, 0.5);
+    expect(to.x - 10).toBeCloseTo(to.y - 10, 6);
+  });
+
+  it('branches off a dust main with the Y alone, no extra elbow', () => {
+    let p = blank(true);
+    p.items.push(unit(5, 20, 1200), out('far', 45, 20, 400, '4'), out('b', 25, 30, 400, '4'));
+    p = run(p, [5, 20], [45, 20]);
+    p = run(p, [20, 20], [25, 30]);
+    const d = p.ducts[1];
+    expect([d.x1, d.y1, d.x2, d.y2]).toEqual([15, 20, 25, 30]);
+    const names = materials(p, calc(p)).map((r) => r[0]).join('\n');
+    expect(names).toMatch(/Y branch/);
+    expect(names).not.toMatch(/elbow/i);
+    expect(summarize(p, calc(p)).problems).toEqual([]);
+    whole(p);
+  });
+
+  it('does the same when drawn from the machine, on a slanted main', () => {
+    let p = blank(true);
+    p.items.push(unit(5, 5, 1200), out('far', 45, 45, 400, '4'), out('b', 20, 30, 400, '4'));
+    p = run(p, [5, 5], [45, 45]);
+    p = run(p, [20, 30], [25, 25]);
+    const d = p.ducts[1];
+    expect(onDuct({ x: d.x1, y: d.y1 }, p.ducts[0])).toBe(true);
+    const c = calc(p);
+    expect(c.loop).toBe(false);
+    expect(jobFittings(p).some((f) => f.type === 'wye' && Math.abs(f.par.a - 45) <= 1)).toBe(true);
+    expect(jobFittings(p).some((f) => f.type === 'relb')).toBe(false);
+    whole(p);
+  });
+
+  it('uses an angled saddle for a straight-tap job', () => {
+    let p = blank();
+    p.items.push(unit(5, 20), out('far', 60, 20, 800), out('b', 40, 40, 500));
+    p = run(run(p, [5, 20], [60, 20]), [20, 20], [40, 40]);
+    const q = jobFittings(p).find((f) => f.type === 'tap')!;
+    expect(q.label).toMatch(/^45° round branch/);
+    expect(q.b).toBeTruthy();
+    whole(p);
+  });
+});

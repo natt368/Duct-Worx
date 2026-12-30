@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { blows, calc, faceOf } from '../core/calc';
+import { blows, calc, faceOf, heading } from '../core/calc';
 import { whole } from '../core/format';
 import { solids, type Part } from '../core/solid';
 import type { Item } from '../core/types';
@@ -286,7 +286,7 @@ export default function View3D({ onLost }: { onLost: () => void }) {
           return <Arrow key={'flow' + i.id} at={at} to={roof ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(way.x, 0, way.y)} length={3.6} color={unit ? col.ink : col.fan} />;
         })}
         {show.arrows && c.E.filter((e) => e.used && e.q && e.net > 3).map((e, i) => {
-          const d = new THREE.Vector3(Math.sign(e.end.x - e.from.x), 0, Math.sign(e.end.y - e.from.y));
+          const h = heading(e.from, e.end), d = new THREE.Vector3(h.x, 0, h.y);
           /* past the middle, clear of the size label */
           const on = e.net * 0.28, at = v3(e.mid.x + d.x * on, e.mid.y + d.z * on, e.z + (e.s.h ?? e.s.w) / 24 + 0.55);
           return <Arrow key={i} at={at} to={project.settings.system === 'dust' ? d.clone().negate() : d} length={2.6} color={col.ink} />;

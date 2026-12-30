@@ -168,6 +168,7 @@ export function summarize(p: Project, c: Calc): Summary {
   if (c.plainTees.length) say(`${c.plainTees.length} branch${many(c.plainTees.length, '', 'es')} leave at a different height, so ${many(c.plainTees.length, 'it is', 'they are')} counted as a straight 90° tap, not a Y.`, ducts(c.plainTees.map((duct) => ({ duct }))));
   const unused = Object.keys(p.fittingOverrides).filter((k) => !c.F[k]);
   if (unused.length) say(`Settings you changed by hand are no longer used, because the fitting changed size: ${unused.join('; ')}. Check that fitting in Fittings.`);
+  if (c.skewed.length) say(`${c.skewed.length} angled branch${many(c.skewed.length, '', 'es')} on rectangular duct ${many(c.skewed.length, 'has', 'have')} only a square (90°) pattern. Lay ${many(c.skewed.length, 'it', 'them')} out on site.`, ducts(c.skewed.map((duct) => ({ duct }))));
   if (c.loop) say('Two ducts form a loop, so airflow there is only a guess. Remove one link.');
   const over = c.E.filter((e) => {
     const half = (e.s.h ?? e.s.w) / 24, mid = { x: (e.a.x + e.b.x) / 2, y: (e.a.y + e.b.y) / 2 };

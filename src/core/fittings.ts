@@ -525,6 +525,8 @@ export function std(t: string, z: Params): Params {
   if (t === 'belb') o.T = Math.round(o.W / 2);
   if (t === 'pipe' && z.L == null) o.L = 60;
   if (t === 'tapx') o.D = Math.max(o.D, o.H);
+  /* a saddle that leans needs a longer branch to clear the main */
+  if (t === 'tap' && z.L == null && o.a < 90) o.L = Math.max(6, Math.ceil(o.d / 2 / Math.tan((o.a * Math.PI) / 180)) + 3);
   if (t === 'wye') {
     if (z.L == null) o.L = Math.max(6, Math.ceil((o.d / 2) / Math.tan((o.a * Math.PI) / 180)) + 3);
     if (z.M == null) o.M = Math.ceil(o.d / Math.sin((o.a * Math.PI) / 180)) + 6;
