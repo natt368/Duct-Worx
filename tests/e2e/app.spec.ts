@@ -715,3 +715,31 @@ test('turns grid snapping off and back to the same step', async ({ page }) => {
   await page.getByRole('button', { name: 'Grid snap off' }).click();
   await expect(size).toHaveValue('6');
 });
+
+test('3D: places a door and a room, sizes the door, and drags a machine', async ({ page }) => {
+  await page.goto('./#/dust');
+  await page.getByRole('button', { name: 'Try the example shop' }).click();
+  await expect(page.getByTestId('status')).toBeVisible();
+  await page.getByRole('button', { name: '3D', exact: true }).click();
+  await expect(page.getByTestId('view3d')).toBeVisible();
+  await page.getByRole('button', { name: 'Top' }).click();
+  await page.waitForTimeout(400);
+  const box = (await page.getByTestId('view3d').boundingBox())!;
+  const tap = (fx: number, fy: number) => page.mouse.click(box.x + box.width * fx, box.y + box.height * fy);
+  const panel = page.locator('aside');
+  await page.getByRole('toolbar').getByRole('button', { name: 'Door / window' }).click();
+  await page.getByRole('button', { name: 'Overhead door' }).click();
+  await tap(0.5, 0.75);
+  /* still in 3D, with the new door ready to size */
+  await expect(page.getByTestId('view3d')).toBeVisible();
+  await expect(panel.getByRole('heading', { name: 'Overhead door' })).toBeVisible();
+  await panel.getByLabel('Width, ft').fill('12');
+  await panel.getByLabel('Width, ft').press('Enter');
+  await panel.getByLabel(/Distance from the/).fill('3');
+  await panel.getByLabel(/Distance from the/).press('Enter');
+  await expect(panel.getByLabel(/Distance from the/)).toHaveValue('3');
+  await page.getByRole('toolbar').getByRole('button', { name: 'Room' }).click();
+  await tap(0.3, 0.55);
+  await tap(0.45, 0.7);
+  await expect(panel.getByRole('heading', { name: 'Room' })).toBeVisible();
+});

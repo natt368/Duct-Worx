@@ -191,7 +191,7 @@ summary { font-size: 16px; font-weight: 700; cursor: pointer; padding: 6px 0; }
 @media (max-width: 600px) {
   .choices, .three { grid-template-columns: minmax(0, 1fr); }
   .big { min-height: 60px; }
-  .tools { width: 72px; padding: 4px; } .tools.in3d, .wide-only { display: none; }
+  .tools { width: 72px; padding: 4px; } .wide-only { display: none; }
   .tools button { min-height: 50px; }
   .actions .lbl { display: none; } .act { padding: 0 9px; }
   .bar { gap: 6px 10px; padding-inline: 10px; } .brand { font-size: 18px; }

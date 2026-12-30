@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import type { Ref } from '../core/edit';
 import { std } from '../core/fittings';
 import { readProject, writeProject } from '../core/schema';
-import type { Params, Project } from '../core/types';
+import type { OpeningKind, Params, Project } from '../core/types';
 import { Saver, type Status } from '../storage/saver';
 
 export const saver = new Saver();
@@ -25,6 +25,8 @@ interface State {
   /** which of the unit's connections a new run goes on, and the height typed for it */
   drawSecond: boolean;
   drawZ: string;
+  /** what the door and window tool puts down */
+  opening: OpeningKind;
   current: Current;
   draft: Draft;
   status: Status;
@@ -37,7 +39,7 @@ interface State {
 }
 
 export const useStore = create<State>((set, get) => ({
-  project: null, base: null, past: [], future: [], sel: null, tool: 'select', mode: '2d', focus: null, current: null, drawSecond: false, drawZ: '',
+  project: null, base: null, past: [], future: [], sel: null, tool: 'select', mode: '2d', focus: null, current: null, drawSecond: false, drawZ: '', opening: 'door',
   draft: { type: 's2r', name: '', qty: 1, par: std('s2r', { W: 20, H: 14, D: 14 }) },
   status: saver.status,
   load: (p) => set({ project: p, base: p, past: [], future: [], sel: null, tool: 'select', mode: '2d', current: null, focus: null, drawSecond: false, drawZ: '' }),

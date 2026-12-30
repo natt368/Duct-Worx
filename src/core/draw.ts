@@ -123,7 +123,7 @@ export function planSheet(p: Project, c: Calc, date: string): Op[] {
   const t = (text: string, v: { x: number; y: number }, dx: number, dy: number, sz = 7, r?: 1) => { const z = X(v); o.push({ t: text, x: z[0] + dx, y: z[1] + dy, sz, a: 'middle', r }); };
   p.rooms.forEach((r) => { o.push({ p: box(r.x, r.y, r.w, r.h), z: 1, s: 'room', f: 0.93 }); t(r.name, { x: r.x + r.w / 2, y: r.y }, 0, 11, 8); });
   o.push({ p: box(0, 0, s.length, s.width), z: 1, s: 'cut' });
-  p.openings.forEach((w) => o.push({ p: w.vertical ? box(w.x - 0.3, w.y - w.width / 2, 0.6, w.width) : box(w.x - w.width / 2, w.y - 0.3, w.width, 0.6), z: 1, s: 'cut', f: 1 }));
+  p.openings.forEach((w) => o.push({ p: w.vertical ? box(w.x - 0.3, w.y - w.width / 2, 0.6, w.width) : box(w.x - w.width / 2, w.y - 0.3, w.width, 0.6), z: 1, s: 'cut', f: w.kind === 'window' ? 0.4 : 1 }));
   c.E.forEach((e) => o.push({ p: e.poly.map(X), z: 1, s: 'face', f: 0.86 }));
   c.shapes.forEach((q) => o.push({ p: q.p.map(X), z: 1, s: 'face', f: 0.68 }));
   c.E.forEach((e) => {

@@ -1,13 +1,14 @@
 /* The 2D drawing. Coordinates are feet; `view` says which part of the building is on screen. */
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { blows, calc, ductEnds, faceOf, key, type Calc, type XY, nearestOn } from '../core/calc';
-import { DEFAULT_CFM, addDucts, anywhere, extent, connect, dragEnd, exactEnd, inBuilding, itemAt, move, onWall, quant, resizeRoom, newRun, resizeBuilding, snapPoint, snapValue, straighten, type Ref } from '../core/edit';
+import { addDucts, addOpening, placeItem, anywhere, extent, connect, dragEnd, exactEnd, inBuilding, move, onWall, quant, resizeRoom, newRun, resizeBuilding, snapPoint, snapValue, straighten, type Ref } from '../core/edit';
 import { feet, parseFeet, whole } from '../core/format';
 import { newId, type Duct, type Project } from '../core/types';
 import { looking, useStore, type Selection } from '../state/store';
 import { BottomStrip, TopStrip, Zoom } from './Overlay';
 import { snapOptions } from './Settings';
 import { SnapToggle } from './SnapToggle';
+import { OpeningPick } from './OpeningPick';
 import { DrawSide, drawHeight, sideNames } from './DrawSide';
 import { useSize } from './useSize';
 
@@ -30,7 +31,7 @@ const HINT: Record<string, string> = {
   duct: 'Drag from the unit or an existing duct to where the air should go, or tap the start, then the end. Type a length and press Enter for an exact run.',
   room: 'Drag a box to mark a room, or tap one corner and type a size such as 24x20.',
   connect: 'Tap the first duct, then the one to join it to.',
-  opening: 'Tap near an outside wall to add a door or opening.',
+  opening: 'Pick door, overhead door or window below, then tap the wall where it goes. Drag it to move it.',
   out: 'Tap where air should come out. Near a duct, it snaps on.',
   unit: 'Tap where the makeup air unit goes. It can be outside the walls.',
   fan: 'Tap where the fan sits. It can be outside the walls.',
@@ -127,6 +128,8 @@ export function Plan() {
     if (d.kind === 'duct') {
       const routed = newRun(st.project!, d.a, d.to);
       st.commit(addDucts(st.project!, routed, { z: drawHeight(), second: st.drawSecond }));
+      /* the next run starts on the usual side again */
+      useStore.setState({ drawSecond: false });
       useStore.setState(routed.length ? { sel: null, tool: 'select' } : { sel: null });
       return;
     }
@@ -205,23 +208,15 @@ export function Plan() {
       return;
     }
     if (tool === 'out' || tool === 'unit' || tool === 'fan') {
-      /* a collector or unit placed just off the end of a duct is meant to be on it */
-      const tip = tool === 'unit' ? project.ducts.flatMap(ductEnds).find((z) => Math.hypot(z.x - w.x, z.y - w.y) <= Math.max(0.5, reach)) : undefined;
-      const at = tool === 'out' ? snapPoint(project, w, reach, false) : tip ?? anywhere(project, w);
-      /* tapping one that is already there picks it: a second on top would be invisible and double the air */
-      const there = itemAt(project, tool, at, Math.max(0.5, reach));
-      if (there) { useStore.setState({ sel: { kind: 'item', id: there.id }, tool: 'select' }); return; }
-      const id = newId();
-      /* a new machine starts as a table saw, a collector at a small shop size; both are changed in the panel */
-      const start = s.system === 'dust' ? (tool === 'out' ? { cfm: 400, name: 'Table saw', open: '4' } : { cfm: 1200, name: '' }) : { cfm: DEFAULT_CFM[tool], name: '' };
-      st.commit({ ...project, items: [...project.items, { id, type: tool, x: at.x, y: at.y, ...start }] });
-      useStore.setState({ sel: { kind: 'item', id }, tool: 'select' });
+      const put = placeItem(project, tool, w, reach);
+      if (put.made) st.commit(put.p);
+      useStore.setState({ sel: { kind: 'item', id: put.id }, tool: 'select' });
       return;
     }
     if (tool === 'opening') {
-      const id = newId();
-      st.commit({ ...project, openings: [...project.openings, { id, name: '', width: 3, ...onWall(project, w) }] });
-      useStore.setState({ sel: { kind: 'opening', id }, tool: 'select' });
+      const put = addOpening(project, w, st.opening);
+      st.commit(put.p);
+      useStore.setState({ sel: { kind: 'opening', id: put.id }, tool: 'select' });
       return;
     }
     let t = e.target as SVGElement;
@@ -385,6 +380,7 @@ export function Plan() {
             </label>
           </>
         )}
+        {tool === 'opening' && <OpeningPick />}
         <SnapToggle />
         <label className="snap">Snap
           <select aria-label="Snap" value={s.snap} onChange={(e) => { const st = useStore.getState(); st.commit({ ...st.project!, settings: { ...st.project!.settings, snap: +e.target.value } }); }}>
@@ -431,6 +427,15 @@ const Drawing = memo(function Drawing({ project: P, c, k, sel }: { project: Proj
       {P.openings.map((o) => (
         <g key={o.id} data-k="opening" data-id={o.id}>
           <path d={o.vertical ? `M${o.x} ${o.y - o.width / 2}v${o.width}` : `M${o.x - o.width / 2} ${o.y}h${o.width}`} stroke={isSel('opening', o.id) ? 'var(--duct)' : 'var(--sheet)'} strokeWidth={7 / k} />
+          {o.kind && (() => {
+            /* drawn along the wall, then turned to lie on it, with "in" pointing into the building */
+            const half = o.width / 2, into = o.vertical ? (o.x > 0 ? 1 : -1) : (o.y > 0 ? -1 : 1), ink = isSel('opening', o.id) ? 'var(--duct)' : 'var(--ink)';
+            const turn = o.vertical ? `matrix(0 1 ${into} 0 ${o.x} ${o.y})` : `matrix(1 0 0 ${into} ${o.x} ${o.y})`;
+            const d = o.kind === 'door' ? `M${-half} 0v${o.width}A${o.width} ${o.width} 0 0 0 ${half} 0`
+              : o.kind === 'window' ? `M${-half} -0.2h${o.width}v0.4h${-o.width}z M${-half} 0h${o.width}`
+              : `M${-half} 0v1h${o.width}v-1`;
+            return <path d={d} transform={turn} fill="none" stroke={ink} strokeWidth={1.5 / k} strokeDasharray={o.kind === 'overhead' ? `${5 / k} ${4 / k}` : undefined} />;
+          })()}
           <path d={o.vertical ? `M${o.x} ${o.y - o.width / 2}v${o.width}` : `M${o.x - o.width / 2} ${o.y}h${o.width}`} stroke="var(--ink)" strokeWidth={1 / k} strokeDasharray={`${6 / k}`} />
           <path d={o.vertical ? `M${o.x} ${o.y - o.width / 2}v${o.width}` : `M${o.x - o.width / 2} ${o.y}h${o.width}`} stroke="transparent" strokeWidth={22 / k} />
         </g>

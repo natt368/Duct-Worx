@@ -31,7 +31,16 @@ export interface Room {
   cfm?: number;
   ach?: number;
 }
-export interface Opening { id: string; name: string; x: number; y: number; width: number; vertical: boolean }
+export const OPENINGS = {
+  door: { label: 'Door', width: 3, height: 6.67, sill: 0 },
+  overhead: { label: 'Overhead door', width: 10, height: 10, sill: 0 },
+  window: { label: 'Window', width: 4, height: 3, sill: 3.5 },
+} as const;
+export type OpeningKind = keyof typeof OPENINGS;
+/** x,y is the middle of the opening, on its wall. No kind is a plain opening, as older files have. */
+export interface Opening { id: string; name: string; x: number; y: number; width: number; vertical: boolean; kind?: OpeningKind; height?: number; sill?: number }
+/** How tall an opening is and how far off the floor. */
+export const openingRise = (o: Opening) => ({ height: o.height ?? (o.kind ? OPENINGS[o.kind].height : 8), sill: o.sill ?? (o.kind ? OPENINGS[o.kind].sill : 0) });
 export interface Duct { second?: true; id: string; x1: number; y1: number; x2: number; y2: number; size?: string; shape?: Shape;
   /** height of the duct centre above the floor, ft; blank = project setting */
   z?: number }

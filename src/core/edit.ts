@@ -1,6 +1,6 @@
 /* Changes to the plan: snapping, drawing, and stretching connected duct when something moves. */
 import { calc, ductEnds, heading, key, nearestOn, onDuct, slanted, type XY } from './calc';
-import { newId, type Duct, type ItemType, type Project } from './types';
+import { newId, type Duct, type ItemType, type Project, OPENINGS, type OpeningKind } from './types';
 
 export type Kind = 'room' | 'duct' | 'item' | 'opening';
 export interface Ref { kind: Kind; id: string }
@@ -159,17 +159,27 @@ export function exactEnd(a: XY, toward: XY, len: number): XY {
 }
 
 /**
- * New runs take the height and the side of the duct they join. A run that touches a unit takes the side asked for,
- * since both of the unit's connections meet there on the plan.
+ * New runs take the height and the side of the duct they join. Both of a unit's connections meet at its centre on the
+ * plan, so a run that touches a unit takes the side asked for, and brings along any run it joins that had no unit yet.
  */
 export const addDucts = (p: Project, segs: Seg[], as: { z?: number; second?: boolean } = {}): Project => {
   if (!segs.length) return p;
   const first = { x: segs[0].x1, y: segs[0].y1 }, last = { x: segs[segs.length - 1].x2, y: segs[segs.length - 1].y2 };
   const unit = (z: XY) => p.items.some((i) => i.type === 'unit' && key(i) === key(z));
-  const from = p.ducts.find((d) => onDuct(first, d)), joined = [first, last].filter((q) => !unit(q)).map((q) => p.ducts.find((d) => onDuct(q, d))).find(Boolean);
-  const z = as.z ?? from?.z;
-  const second = unit(first) || unit(last) ? as.second : joined ? joined.second : as.second;
-  return { ...p, ducts: [...p.ducts, ...segs.map((s) => ({ id: newId(), ...s, ...(z !== undefined && { z }), ...(second && { second: true as const }) }))] };
+  const joined = [first, last].filter((q) => !unit(q)).map((q) => p.ducts.find((d) => onDuct(q, d))).find(Boolean);
+  const z = as.z ?? joined?.z;
+  const added: Duct[] = segs.map((s) => ({ id: newId(), ...s, ...(z !== undefined && { z }) }));
+  /* everything joined to the new run, not counting what only meets it at a unit */
+  const touch = (x: Duct, y: Duct) => ductEnds(x).some((e) => !unit(e) && onDuct(e, y)) || ductEnds(y).some((e) => !unit(e) && onDuct(e, x));
+  const run = [...added];
+  for (const d of run) for (const o of p.ducts) if (!run.includes(o) && touch(d, o)) run.push(o);
+  const old = run.filter((d) => !added.includes(d)), fed = old.filter((d) => ductEnds(d).some(unit));
+  const direct = unit(first) || unit(last);
+  const second = direct ? !!as.second : fed.length ? !!fed[0].second : joined ? !!joined.second : !!as.second;
+  /* a run already on a unit keeps its side; anything else follows the new one */
+  const flip = new Set(fed.length ? [] : old.map((d) => d.id));
+  const sided = (d: Duct): Duct => { const n = { ...d, second: true as const }; if (!second) delete (n as Duct).second; return n; };
+  return { ...p, ducts: [...p.ducts.map((d) => (flip.has(d.id) ? sided(d) : d)), ...added.map(sided)] };
 };
 
 /** Nearest wall or room edge within reach, or the value itself. */
@@ -193,6 +203,27 @@ export function resizeRoom(from: Project, id: string, corner: number, to: XY, re
 }
 
 export const DEFAULT_CFM: Record<ItemType, number> = { unit: 4000, out: 500, fan: 1500 };
+
+/** Put down an outlet, machine, unit or fan. Tapping one already there picks it: a second on top would double the air. */
+export function placeItem(p: Project, type: ItemType, w: XY, reach: number, z?: number): { p: Project; id: string; made: boolean } {
+  /* a collector or unit placed just off the end of a duct is meant to be on it */
+  const tip = type === 'unit' ? p.ducts.flatMap(ductEnds).find((q) => Math.hypot(q.x - w.x, q.y - w.y) <= Math.max(0.5, reach)) : undefined;
+  const at = type === 'out' ? snapPoint(p, w, reach, false) : tip ?? anywhere(p, w);
+  const there = itemAt(p, type, at, Math.max(0.5, reach));
+  if (there) return { p, id: there.id, made: false };
+  const id = newId();
+  /* a new machine starts as a table saw, a collector at a small shop size; both are changed in the panel */
+  const start = p.settings.system === 'dust' ? (type === 'out' ? { cfm: 400, name: 'Table saw', open: '4' } : { cfm: 1200, name: '' }) : { cfm: DEFAULT_CFM[type], name: '' };
+  return { p: { ...p, items: [...p.items, { id, type, x: at.x, y: at.y, ...start, ...(z !== undefined && { z }) }] }, id, made: true };
+}
+
+/** A door or window on the outside wall nearest the spot, kept from running past the corners. */
+export function addOpening(p: Project, at: XY, kind: OpeningKind): { p: Project; id: string } {
+  const id = newId(), wall = onWall(p, at), along = wall.vertical ? p.settings.width : p.settings.length;
+  const width = Math.min(OPENINGS[kind].width, along), c = wall.vertical ? 'y' : 'x';
+  wall[c] = quant(Math.min(along - width / 2, Math.max(width / 2, wall[c])));
+  return { p: { ...p, openings: [...p.openings, { id, name: '', width, kind, ...wall }] }, id };
+}
 
 const dropEmpty = (p: Project, keep?: string): Project => ({ ...p, ducts: p.ducts.filter((d) => d.id === keep || d.x1 !== d.x2 || d.y1 !== d.y2) });
 
