@@ -37,7 +37,7 @@ const HINT: Record<string, string> = {
 
 const DUST_HINT: Record<string, string> = {
   duct: 'Drag from the collector or an existing duct toward the machines, or tap the start, then the end.',
-  out: 'Tap where the machine sits. Near a duct, it snaps on.',
+  out: 'Tap beside the duct where the machine sits, then draw a branch from the main to it.',
   unit: 'Tap where the dust collector goes. It can be outside the walls.',
 };
 
@@ -201,7 +201,9 @@ export function Plan() {
       return;
     }
     if (tool === 'out' || tool === 'unit' || tool === 'fan') {
-      const at = tool === 'out' ? snapPoint(project, w, reach, false) : anywhere(project, w);
+      /* a collector or unit placed just off the end of a duct is meant to be on it */
+      const tip = tool === 'unit' ? project.ducts.flatMap(ductEnds).find((z) => Math.hypot(z.x - w.x, z.y - w.y) <= Math.max(0.5, reach)) : undefined;
+      const at = tool === 'out' ? snapPoint(project, w, reach, false) : tip ?? anywhere(project, w);
       /* tapping one that is already there picks it: a second on top would be invisible and double the air */
       const there = itemAt(project, tool, at, Math.max(0.5, reach));
       if (there) { useStore.setState({ sel: { kind: 'item', id: there.id }, tool: 'select' }); return; }

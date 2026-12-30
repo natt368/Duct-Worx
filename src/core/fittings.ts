@@ -503,7 +503,8 @@ TY.wye = {
       P: [{ name: 'Body', qty: 1, ...rects(PI * dia(A, m), M, s, e) }, ...tap.P, ...(reducer ? reducer.P.map((p) => ({ ...p, name: 'Inlet reducer' })) : [])],
       F,
       K: [['Outlet', inch(A) + ' dia.'], ['Inlet', inch(B) + ' dia.'], ['Branch', inch(d) + ' dia.'], ['Angle', a + '°'], ['Body length', inch(M)], ['Branch length on centre', inch(L)],
-        ...(reducer ? [['Reducer length', inch(coneLength(A, B))] as [string, string]] : []), ['Hole along the body', inch(span)]],
+        ...(reducer ? [['Reducer length', inch(coneLength(A, B))] as [string, string]] : []), ['Hole along the body', inch(span)],
+        ['Hole centre, from the outlet end of the body', inch(M / 2)], ['Hole piece', 'A marking template: trace it, do not keep it']],
       M: [...(tap.M ?? []), [[end + (reducer ? coneLength(A, B) : 0), 0, 0], B + '" dia.']],
     };
   },

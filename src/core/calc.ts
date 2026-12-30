@@ -30,9 +30,13 @@ export interface Bend { n: XY; inDir: XY; outDir: XY; r: number; s: Size; z: num
 /** The piece of main at a branch or an end cap: from the joint to where the next fitting starts. */
 export interface Stub { n: XY; u: XY; len: number; s: Size; z: number; duct: string; cap: boolean; next?: Edge }
 /** A Y branch: it leaves the main at `from` along `lean`, then a 45° elbow squares it up along `out`. Feet. */
-export interface Wye { from: XY; lean: XY; end: number; turn: number; out: XY; to: XY; s: Size; z: number; f: string; elbow: string; duct: string }
+export interface Wye { at: XY; from: XY; lean: XY; end: number; turn: number; out: XY; to: XY; s: Size; z: number; f: string; elbow: string; duct: string }
 export interface Calc {
   wyes: Wye[];
+  /** pieces of main that lie under a straight tap, or short of a Y: real duct that no section's length holds */
+  extra: { s: Size; len: number; duct: string }[];
+  /** round branches counted as straight taps although Y branches are asked for */
+  plainTees: string[];
   stubs: Stub[];
   risers: Riser[];
   bends: Bend[];
@@ -179,6 +183,7 @@ export function calc(p: Project): Calc {
   const later: { n: Node; e: Edge; c: Edge; rc: number; f: string }[] = [];
 
   const risers: Riser[] = [], bends: Bend[] = [], stubs: Stub[] = [], wyes: Wye[] = [];
+  const extra: Calc['extra'] = [], plainTees: string[] = [];
   /* item heights by joint: only items with their own height make a drop or riser */
   const itemZ: Record<string, number> = {};
   for (const i of p.items) if (i.type !== 'fan' && i.z !== undefined) itemZ[key(i)] = i.z;
@@ -204,7 +209,8 @@ export function calc(p: Project): Calc {
     if (!e) {
       n.dp = 0;
       for (const c of k) {
-        if (open[key(n)]) start(c, open[key(n)], 2.5);
+        const mouth = open[key(n)];
+        if (mouth && mouth.t !== c.s.t) start(c, mouth, 2.5);
         else { c.t0 = 2.5; add('Unit connection, ' + c.s.t); }
         const z = itemZ[key(n)];
         if (z !== undefined && differs(z, c.z)) {
@@ -260,6 +266,8 @@ export function calc(p: Project): Calc {
     const isY = (c: Edge) => set.branch === 'wye' && !!e.s.r && !!c.s.r && !differs(c.z, e.z);
     const tees = br.filter((c) => !isY(c)), ys = br.filter(isY);
     let m = tees.length ? Math.max(...tees.map((c) => c.s.w)) / 24 + 0.25 : 0, before = 0, redLen = 0;
+    let after: number | undefined;
+    if (set.branch === 'wye') plainTees.push(...tees.filter((c) => e.s.r && c.s.r).map((c) => c.duct));
     ys.forEach((c, i) => {
       /* the first Y also takes the step down to the next size of main */
       const step = i === 0 && st && st.s.r && !differs(st.z, e.z) ? st.s.w : e.s.w;
@@ -272,12 +280,12 @@ export function calc(p: Project): Calc {
       const end = A / 24 / Math.sin(ang) + L / 12, back = (end + turn) * Math.cos(ang), side = (end + turn) * Math.sin(ang) + turn;
       const centre = -back + A / 24 / Math.tan(ang);
       before = Math.max(before, M / 24 - centre);
-      m = Math.max(m, M / 24 + centre);
+      after = Math.max(after ?? -1e9, M / 24 + centre);
       if (Math.abs(A - B) > 1e-6 && st && !redLen) redLen = coneLength(A, B) / 12;
       const lean = { x: u.x * Math.cos(ang) + v.x * Math.sin(ang), y: u.y * Math.cos(ang) + v.y * Math.sin(ang) };
       const from = { x: n.x - u.x * back, y: n.y - u.y * back }, to = { x: n.x + v.x * side, y: n.y + v.y * side };
       const size = { ...c.s, w: d };
-      wyes.push({ from, lean, end, turn, out: v, to, s: size, z: e.z, f: q.label, elbow: elbow?.label ?? q.label, duct: c.duct });
+      wyes.push({ at: { x: n.x, y: n.y }, from, lean, end, turn, out: v, to, s: size, z: e.z, f: q.label, elbow: elbow?.label ?? q.label, duct: c.duct });
       const corner = { x: from.x + lean.x * (end + turn), y: from.y + lean.y * (end + turn) };
       shapes.push({ f: q.label, p: quad(from, lean, 0, end, d, d) });
       shapes.push({ f: elbow?.label ?? q.label, p: quad(from, lean, end, end + turn, d, d) });
@@ -285,7 +293,11 @@ export function calc(p: Project): Calc {
       c.t0 = side;
     });
     before = Math.max(0, before);
-    m = Math.max(0, m);
+    /* a Y body that ends before the joint leaves a short length of main that still has to be made */
+    if (after !== undefined && after < 0 && !tees.length) extra.push({ s: e.s, len: -after, duct: e.duct });
+    m = Math.max(m, after ?? 0, 0);
+    /* the main under a straight tap is real duct */
+    if (!ys.length && m) extra.push({ s: e.s, len: m, duct: e.duct });
     if (before) { e.t1 = before; stubs.push({ n: { x: n.x, y: n.y }, u: { x: -u.x, y: -u.y }, len: before, s: e.s, z: e.z, duct: e.duct, cap: false, next: e }); }
     if (st && redLen) {
       const q = wyes[wyes.length - ys.length];
@@ -351,5 +363,5 @@ export function calc(p: Project): Calc {
     shapes.push({ f, p: [...arc(r1 + w), ...arc(Math.max(0, r1 - w), 1)] });
     bends.push({ n: { x: n.x, y: n.y }, inDir: u, outDir: v, r: r1, s: e.s, z: e.z, f, duct: e.duct });
   }
-  return { E, N, counts, F, shapes, loop, worst, risers, bends, stubs, wyes };
+  return { E, N, counts, F, shapes, loop, worst, risers, bends, stubs, wyes, extra, plainTees };
 }

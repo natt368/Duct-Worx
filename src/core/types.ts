@@ -14,6 +14,8 @@ export interface Settings {
   sheet: number;
   /** a dust collection job; blank = makeup air */
   system?: 'dust';
+  /** the usual connection for fittings in this job */
+  join?: Join;
   /** branches off round duct: a straight 90° tap, or a 45° Y with a 45° elbow. blank = tap */
   branch?: 'tee' | 'wye';
   /** dust only: how many machines run at once, and the slowest air that still carries chips, ft/min */
@@ -60,6 +62,8 @@ export interface Project {
   items: Item[];
   fittingOverrides: Record<string, Params>;
   extraFittings: ExtraFitting[];
+  /** fittings joined some other way than usual, by fitting name */
+  joins?: Record<string, Join>;
   background: Background | null;
 }
 /** A floor plan picture traced over. It sits with its top left corner at x, y (ft). */
@@ -68,6 +72,9 @@ export interface Background { data: string; w: number; h: number; x: number; y: 
 export const ITEM_NAME: Record<ItemType, string> = { unit: 'Makeup air unit', out: 'Air outlet', fan: 'Exhaust fan' };
 const DUST_NAME: Record<ItemType, string> = { unit: 'Dust collector', out: 'Machine', fan: 'Exhaust fan' };
 export const itemName = (s: Settings, t: ItemType): string => (s.system === 'dust' ? DUST_NAME : ITEM_NAME)[t];
+/** How a fitting is joined to the duct. Written on drawings and lists; it does not change any cut size. */
+export const JOINS = ['Collar', 'Countersunk', 'Splice (coupling)', 'Crimped end', 'Flange', 'Slip and drive', 'Clamp (quick connect)', 'Welded'] as const;
+export type Join = (typeof JOINS)[number];
 /** Settings a new dust collection job starts with. */
 export const DUST: Partial<Settings> = { system: 'dust', shape: 'round', branch: 'wye', running: 1, minBranch: 4000, minMain: 3500, maxVelocity: 6000 };
 /** Usual woodshop machines. Starting numbers only: the maker's figures for the machine come first. */

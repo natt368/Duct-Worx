@@ -4,7 +4,7 @@ import { SNAPS } from '../core/edit';
 import { THICKNESS } from '../core/fittings';
 import { inch } from '../core/format';
 import { GAUGES, LIMITS } from '../core/schema';
-import type { Settings } from '../core/types';
+import { JOINS, type Settings } from '../core/types';
 import { useStore } from '../state/store';
 import { Field } from './Field';
 import { PlanPicture } from './PlanPicture';
@@ -69,6 +69,13 @@ export function JobSettings() {
       </section>
       <section>
         <h3>Sheet metal</h3>
+        <label className="field">Usual connection, fitting to duct
+          <select value={s.join ?? ''} onChange={(e) => set({ join: (e.target.value || undefined) as Settings['join'] })}>
+            <option value="">Not set</option>
+            {JOINS.map((j) => <option key={j}>{j}</option>)}
+          </select>
+        </label>
+        <p className="mut">Shown on drawings and the materials list. It does not change cut sizes: set the end allowance to suit. A single fitting can differ, on the Fittings screen.</p>
         <div className="two">
           <label className="field">Gauge, galvanized
             <select value={s.gauge} onChange={(e) => set({ gauge: +e.target.value })}>{GAUGES.map((g) => <option key={g}>{g}</option>)}</select>
