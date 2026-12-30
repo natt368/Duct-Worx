@@ -82,7 +82,28 @@ export function solids(p: Project, c: Calc): Part[] {
       put('fitting', e.te.f, 'fit', straight(at(e.len - e.te.L * e.g), at(e.len), right, UP, e.s, end));
     }
   }
+  /* an elbow drawn tighter than the room left for it (crowded, or a drop too short): fill from the elbow to the duct.
+     `into` is the duct arriving at the joint, otherwise the one leaving it */
+  const fill = (n: XY, side: XY, into: boolean, z: number, radius: number, s: Size) => {
+    for (const e of c.E) {
+      const end = into ? e.end : e.from, d = dirOf(e), reach = (into ? e.t1 : e.t0) * e.g;
+      if (end.x !== n.x || end.y !== n.y || e.z !== z || d.x !== side.x || d.y !== side.y || reach <= radius + 0.01) continue;
+      const sign = into ? -1 : 1, at = (ft: number): V3 => [n.x + sign * side.x * ft, n.y + sign * side.y * ft, z];
+      /* a branch or transition already fills part of the way */
+      const upto = into ? reach : Math.min(reach, ...e.tr.map((q) => q.at * e.g));
+      if (upto > radius + 0.01) put('duct', e.duct, 'duct', straight(at(radius), at(upto), cross(flatDir(d), UP), UP, s));
+    }
+  };
+  /* the main carries on through every branch, and is closed off where the run ends */
+  for (const q of c.stubs) {
+    const t = flatDir(q.u), right = cross(t, UP), len = q.len * (q.next?.g ?? 1);
+    const at = (ft: number): V3 => [q.n.x + q.u.x * ft, q.n.y + q.u.y * ft, q.z];
+    if (len > 0.01) put('duct', q.duct, 'duct', straight(at(0), at(len), right, UP, q.s));
+    if (q.cap) put('duct', q.duct, 'duct', straight(at(len), at(len), right, UP, q.s, { ...q.s, w: 0, ...(q.s.h && { h: 0 }) }));
+  }
   for (const b of c.bends) {
+    fill({ x: b.n.x, y: b.n.y }, b.inDir, true, b.z, b.r, b.s);
+    fill({ x: b.n.x, y: b.n.y }, b.outDir, false, b.z, b.r, b.s);
     const from = flatDir(b.inDir), to = flatDir(b.outDir);
     const start: V3 = [b.n.x - b.inDir.x * b.r, b.n.y - b.inDir.y * b.r, b.z];
     /* "across" is level and square to the heading all the way round the turn */
@@ -99,6 +120,8 @@ export function solids(p: Project, c: Calc): Part[] {
     const inT = flatDir(v.inDir), inAcross = cross(inT, UP);
     const low = arc([v.x - v.inDir.x * rc, v.y - v.inDir.y * rc, v.z0], inT, up, rc, inAcross, v.s);
     put('fitting', v.label, 'fit', low);
+    fill(v, v.inDir, true, v.z0, rc, v.s);
+    if (v.outDir) fill(v, v.outDir, false, v.z1, rc, v.s);
     const bottom = low[low.length - 1];
     if (v.outDir) {
       const outT = flatDir(v.outDir), outAcross = cross(outT, UP);

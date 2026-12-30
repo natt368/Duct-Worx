@@ -9,6 +9,10 @@ export interface Piece extends RawPiece { bends: Pt2[][]; cut: Pt2[]; x: number;
 export interface Built {
   P: RawPiece[];
   F: Pt3[][];
+  /** what the piece sits on (the main under a branch): drawn, but not part of it */
+  G?: Pt3[][];
+  /** which way the branch points (its main lies along x), so the insides can be shaded darker */
+  A?: Pt3;
   K: [string, string][];
   S?: [string, [string, string][]];
   M: [Pt3, string][];
@@ -65,6 +69,30 @@ const loft = (R: Pt3[][]): Pt3[][] =>
   R.slice(1).flatMap((b, i) => { const a = R[i]; return a.map((p, j) => { const k = (j + 1) % a.length; return [p, a[k], b[k], b[j]]; }); });
 const ring = (n: number, fn: (t: number) => Pt3): Pt3[] => Array.from({ length: n }, (_, i) => fn((2 * PI * i) / n));
 export const dist3 = (a: Pt3, b: Pt3): number => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+/**
+ * A main lying along x with an opening cut in its top, so the drawing shows the hole.
+ * `gap` gives the stretch of the main left open at angle t round it, or null; `edges` are the angles where the hole starts and ends.
+ */
+function holed(R: number, half: number, edges: number[], gap: (t: number) => [number, number] | null): Pt3[][] {
+  const even = Array.from({ length: 37 }, (_, i) => (2 * PI * i) / 36);
+  const fine = edges.length ? Array.from({ length: 33 }, (_, i) => Math.min(...edges) + ((Math.max(...edges) - Math.min(...edges)) * i) / 32) : [];
+  const at = [...new Set([...even, ...edges, ...fine])].sort((a, b) => a - b), F: Pt3[][] = [];
+  const pt = (x: number, t: number): Pt3 => [x, R * Math.cos(t), R * Math.sin(t)];
+  /* short pieces along the main, so near and far faces sort properly */
+  const band = (a: number, b: number, x0: number, x1: number, y0: number, y1: number) => {
+    for (let i = 0; i < 3; i++)
+      F.push([pt(x0 + ((y0 - x0) * i) / 3, a), pt(x0 + ((y0 - x0) * (i + 1)) / 3, a), pt(x1 + ((y1 - x1) * (i + 1)) / 3, b), pt(x1 + ((y1 - x1) * i) / 3, b)]);
+  };
+  for (let i = 0; i + 1 < at.length; i++) {
+    const a = at[i], b = at[i + 1], m = gap((a + b) / 2);
+    if (!m) { band(a, b, -half, -half, half, half); continue; }
+    const p = gap(a) ?? m, q = gap(b) ?? m;
+    band(a, b, -half, -half, p[0], q[0]);
+    band(a, b, p[1], q[1], half, half);
+  }
+  return F;
+}
 
 type Step = ['b' | 't', Pt3, number?];
 /** Lays a triangulated surface out flat: walk a strip of triangles between bottom (b) and top (t) lines. */
@@ -253,14 +281,22 @@ export const TY: Record<string, FittingType> = {
       const hole = I.slice(0, N).map((i): Pt2 => { const t = ph(i); return [sf(t) * C - r * Math.cos(t) * S, R * Math.asin(Math.max(-1, Math.min(1, (r * Math.sin(t)) / R)))]; });
       const x = (t: number): Pt3 => [sf(t) * C - r * Math.cos(t) * S, r * Math.sin(t), sf(t) * S + r * Math.cos(t) * C];
       const y = (t: number): Pt3 => [end * C - r * Math.cos(t) * S, r * Math.sin(t), end * S + r * Math.cos(t) * C];
-      const h = D * 1.1, mm = (z: number) => ring(36, (t) => [z, R * Math.cos(t), R * Math.sin(t)]);
+      const h = D * 1.1, edge = Math.acos(Math.min(1, r / R));
+      const main = holed(R, h, [edge, PI - edge], (t) => {
+        const y = R * Math.cos(t), z = R * Math.sin(t);
+        if (z <= 0 || Math.abs(y) > r + 1e-9) return null;
+        const w = Math.sqrt(Math.max(0, r * r - y * y));
+        return [(z * C - w) / S, (z * C + w) / S];
+      });
       if (polyArea(hole) && hole.reduce((q, p, i) => { const b = hole[(i + 1) % N]; return q + p[0] * b[1] - p[1] * b[0]; }, 0) < 0) hole.reverse();
       return {
         P: [
           { name: 'Branch', qty: 1, ...poly([cut, s], [[cut[N], [w, 0]], s], [[[w, 0], [0, 0]], e], [[[0, 0], cut[0]], s]) },
           { name: 'Hole in main (layout)', qty: 1, hole: 1, pts: hole, al: hole.map(() => 0) },
         ],
-        F: [...loft([mm(-h), mm(-h / 2), mm(0), mm(h / 2), mm(h)]), ...loft([ring(36, x), ring(36, y)])],
+        F: loft([ring(36, x), ring(36, y)]),
+        G: main,
+        A: [C, 0, S],
         K: [['Main', inch(D) + ' dia.'], ['Branch', inch(d) + ' dia.'], ['Angle', a + '°'], ['Branch length on centre', inch(L)], ['Stretch-out', inch(w)], ['Hole', inch(Math.max(...hole.map((p) => p[0])) - Math.min(...hole.map((p) => p[0]))) + ' along, ' + inch(Math.max(...hole.map((p) => p[1])) * 2) + ' around']],
         S: ['Branch layout, from the seam', Array.from({ length: 13 }, (_, i): [string, string] => [inch((w * i) / 12) + ' along', inch(len[i * 6]) + ' long'])],
         M: [[[h, 0, 0], D + '" dia.'], [[end * C, 0, end * S], d + '" dia.']],
@@ -426,6 +462,8 @@ export const TY: Record<string, FittingType> = {
       }
       const around = 2 * R * Math.asin(H / (2 * R));
       const F: Pt3[][] = [-H / 2, H / 2].map((y): Pt3[] => [[-W / 2, y, near(y)], [W / 2, y, near(y)], [W / 2, y, end], [-W / 2, y, end]]);
+      const edge = Math.acos(Math.min(1, H / 2 / R));
+      const main = holed(R, Math.max(D * 1.1, W), [edge, PI - edge], (t) => (Math.sin(t) > 0 && Math.abs(R * Math.cos(t)) <= H / 2 + 1e-9 ? [-W / 2, W / 2] : null));
       for (const sx of [-W / 2, W / 2])
         for (let i = 0; i < N; i++) {
           const a = -H / 2 + (H * i) / N, b = -H / 2 + (H * (i + 1)) / N;
@@ -438,6 +476,8 @@ export const TY: Record<string, FittingType> = {
           { name: 'Hole in main (layout)', qty: 1, hole: 1, pts: hole, al: hole.map(() => 0) },
         ],
         F,
+        G: main,
+        A: [0, 0, 1],
         K: [['Main', inch(D) + ' dia.'], ['Branch', W + '×' + H + '"'], ['Length on centre', inch(L)], ['Flat sides', inch(flatSide)], ['Hole', inch(W) + ' along, ' + inch(around) + ' around']],
         M: [[[0, 0, end], W + '×' + H]],
       };

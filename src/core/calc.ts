@@ -25,7 +25,10 @@ export interface Riser {
 }
 /** A level elbow, for drawing in 3D. */
 export interface Bend { n: XY; inDir: XY; outDir: XY; r: number; s: Size; z: number; f: string; duct: string }
+/** The piece of main at a branch or an end cap: from the joint to where the next fitting starts. */
+export interface Stub { n: XY; u: XY; len: number; s: Size; z: number; duct: string; cap: boolean; next?: Edge }
 export interface Calc {
+  stubs: Stub[];
   risers: Riser[];
   bends: Bend[];
   E: Edge[];
@@ -127,7 +130,7 @@ export function calc(p: Project): Calc {
   };
   const later: { n: Node; e: Edge; c: Edge; rc: number; f: string }[] = [];
 
-  const risers: Riser[] = [], bends: Bend[] = [];
+  const risers: Riser[] = [], bends: Bend[] = [], stubs: Stub[] = [];
   /* item heights by joint: only items with their own height make a drop or riser */
   const itemZ: Record<string, number> = {};
   for (const i of p.items) if (i.type !== 'fan' && i.z !== undefined) itemZ[key(i)] = i.z;
@@ -185,7 +188,7 @@ export function calc(p: Project): Calc {
         climbs.push({ c, e: k.length === 1 ? e : undefined, rc: r.rc });
       }
     if (!k.length) {
-      if (!n.out) cap(e.s);
+      if (!n.out) { cap(e.s); stubs.push({ n: { x: n.x, y: n.y }, u, len: 0, s: e.s, z: e.z, duct: e.duct, cap: true }); }
       else {
         const o = open[key(n)], t = o && trans(e.s, o);
         if (t) { e.t1 = t.par.L / 12; e.te = { L: e.t1, a: e.s.w, b: o.w, f: t.label }; }
@@ -207,6 +210,7 @@ export function calc(p: Project): Calc {
     if (st) start(st, e.s, m);
     else cap(e.s);
     if (m) shapes.push({ p: quad(n, u, 0, m, e.s.w, e.s.w) });
+    if (m || !st) stubs.push({ n: { x: n.x, y: n.y }, u, len: m, s: e.s, z: e.z, duct: e.duct, cap: !st, ...(st && { next: st }) });
     for (const c of br) {
       const h = e.s.w / 24;
       let q: PlanFitting | null = null;
@@ -246,5 +250,5 @@ export function calc(p: Project): Calc {
     shapes.push({ f, p: [...arc(r1 + w), ...arc(Math.max(0, r1 - w), 1)] });
     bends.push({ n: { x: n.x, y: n.y }, inDir: u, outDir: v, r: r1, s: e.s, z: e.z, f, duct: e.duct });
   }
-  return { E, N, counts, F, shapes, loop, worst, risers, bends };
+  return { E, N, counts, F, shapes, loop, worst, risers, bends, stubs };
 }
