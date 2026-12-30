@@ -51,3 +51,23 @@ describe('the unit’s second connection', () => {
     expect(c.risers.some((r) => r.z1 === 14)).toBe(true);
   });
 });
+
+describe('a run not yet joined to the unit', () => {
+  it('still gets its elbow and its Y, with no caps, and is still flagged', () => {
+    const p = exampleDustShop();
+    p.items = [];
+    p.ducts = [
+      { id: 'm', x1: 5, y1: 10, x2: 35, y2: 10 },
+      { id: 'br', x1: 20, y1: 10, x2: 28, y2: 18 },
+      { id: 'up', x1: 35, y1: 10, x2: 35, y2: 24 },
+    ];
+    const c = calc(p), names = jobFittings(p).map((f) => f.type);
+    expect(names).toContain('wye');
+    expect(names).toContain('relb');
+    expect(names).not.toContain('rcap');
+    expect(c.E.every((e) => !e.used)).toBe(true);
+    expect(c.risers).toEqual([]);
+    expect(summarize(p, c).problems.map((x) => x.text).join()).toMatch(/carry no air/);
+    for (const q of solids(p, c)) expect(q.positions.every(Number.isFinite)).toBe(true);
+  });
+});
