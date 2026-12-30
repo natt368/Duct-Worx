@@ -85,6 +85,21 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
       <Panel key={o.id} onClose={onClose} title={ITEM_NAME[o.type]}>
         {num<Item>('items', o, 'cfm', 'Airflow, CFM')}
         {o.type !== 'fan' && str<Item>('items', o, 'open', o.type === 'unit' ? 'Unit opening, in (14 or 20x12)' : 'Outlet size, in (24x12 or 14)', 'Same as the duct', sizeCheck)}
+        {o.type !== 'out' && (
+          <>
+            <label className="field">Air blows
+              <select value={o.dir ?? ''} onChange={(e) => commit(patch<Item>('items', o.id, { dir: (e.target.value || undefined) as Item['dir'] }))}>
+                <option value="">{o.type === 'unit' ? 'Along the duct' : 'Out the nearest wall'}</option>
+                <option value="right">To the right</option>
+                <option value="down">Toward the bottom</option>
+                <option value="left">To the left</option>
+                <option value="up">Toward the top</option>
+                {o.type === 'fan' && <option value="roof">Up through the roof</option>}
+              </select>
+            </label>
+            <p className="mut">This turns the arrow on the drawings. It does not move any duct or change the sizes.</p>
+          </>
+        )}
         {o.type === 'out' && (
           <>
             <p className="mut">The first number runs left to right on the plan. A size different from the duct adds a transition to the materials.</p>

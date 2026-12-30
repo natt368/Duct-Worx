@@ -1,6 +1,6 @@
 /* Drawings are lists of lines and text, painted to the screen or to a PDF. Ported from prototype.html. */
 import type { Calc } from './calc';
-import { faceOf } from './calc';
+import { blows, faceOf } from './calc';
 import type { Fitting, Pt2, Pt3 } from './fittings';
 import { inch, whole } from './format';
 import { SHEET_WIDTH, type Layout } from './nest';
@@ -124,6 +124,12 @@ export function planSheet(p: Project, c: Calc, date: string): Op[] {
     o.push({ p: box(i.x - w / 2, i.y - z / 2, w, z), z: 1, s: 'cut', f: i.type === 'unit' ? 0.55 : 1 });
     t(`${i.type === 'out' ? '' : ITEM_NAME[i.type] + ' '}${whole(i.cfm)} CFM`, i, 0, (z * k) / 2 + 9);
     if (i.name) t(i.name, i, 0, (-z * k) / 2 - 4);
+    const go = i.type === 'out' ? null : blows(p, i);
+    if (go && (go.x || go.y)) {
+      /* an arrow head just past the symbol */
+      const tip = (d: number, side: number) => X({ x: i.x + go.x * d - go.y * side, y: i.y + go.y * d + go.x * side });
+      o.push({ p: [tip(w / 2 + 2, 0), tip(w / 2 + 0.6, 0.7), tip(w / 2 + 0.6, -0.7)], z: 1, s: 'cut', f: 0.2 });
+    }
   });
   o.push({ t: p.name + ': duct plan', x: 28, y: 576, sz: 14 }, { t: `${s.length} × ${s.width} ft. ${date}. Not to a standard scale.`, x: 764, y: 576, sz: 9, a: 'end' }, safetyLine());
   return o;

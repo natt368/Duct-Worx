@@ -1,7 +1,7 @@
 /* Airflow, ported from prototype.html: split ducts at every joint, walk out from the unit, add up the outlets. */
 import { std } from './fittings';
 import { LOSS, friction, parseSize, sizeFor, velocityPressure, type Size } from './sizing';
-import type { Duct, Params, Project } from './types';
+import type { Duct, Item, Params, Project } from './types';
 
 export interface XY { x: number; y: number }
 export interface Edge {
@@ -52,6 +52,23 @@ export const ductEnds = (d: Pick<Duct, 'x1' | 'y1' | 'x2' | 'y2'>): [XY, XY] => 
 export function faceOf(i: { open?: string }): { w: number; d: number; round: boolean } | null {
   const s = i.open ? parseSize(i.open) : null;
   return s && { w: s.w / 12, d: (s.h ?? s.w) / 12, round: !!s.r };
+}
+
+/** Which way a unit or fan blows, as a step on the plan. 0, 0 means straight out through the roof. */
+export function blows(p: Project, i: Item): XY {
+  const way = i.dir;
+  if (way) return { x: way === 'right' ? 1 : way === 'left' ? -1 : 0, y: way === 'down' ? 1 : way === 'up' ? -1 : 0 };
+  if (i.type === 'unit') {
+    /* along the duct that leaves it */
+    for (const d of p.ducts) {
+      const [a, b] = ductEnds(d), far = a.x === i.x && a.y === i.y ? b : b.x === i.x && b.y === i.y ? a : null;
+      if (far) return { x: Math.sign(far.x - i.x), y: Math.sign(far.y - i.y) };
+    }
+    return { x: 1, y: 0 };
+  }
+  /* a fan throws air out through the nearest wall */
+  const gaps = [p.settings.length - i.x, p.settings.width - i.y, i.x, i.y], k = gaps.indexOf(Math.min(...gaps));
+  return { x: [1, 0, -1, 0][k], y: [0, 1, 0, -1][k] };
 }
 
 export function calc(p: Project): Calc {

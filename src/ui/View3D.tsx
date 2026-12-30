@@ -3,7 +3,7 @@ import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { calc, faceOf } from '../core/calc';
+import { blows, calc, faceOf } from '../core/calc';
 import { whole } from '../core/format';
 import { solids, type Part } from '../core/solid';
 import type { Item } from '../core/types';
@@ -251,6 +251,17 @@ export default function View3D({ onLost }: { onLost: () => void }) {
           const face = i.type === 'out' ? faceOf(i) : null, fw = face?.w ?? 1.6, fd = face?.d ?? 1.6;
           if (i.type === 'out') return <Box key={i.id} x={i.x - fw / 2} y={i.y - fd / 2} z={z - 0.15} w={fw} d={fd} h={0.3} color={on ? col.sel : c.N[i.x + ',' + i.y]?.hit ? col.ink : col.bad} sel={pickIt} />;
           return <Box key={i.id} x={i.x - 1.2} y={i.y - 1.2} z={z - 0.5} w={2.4} d={2.4} h={1} color={on ? col.sel : col.fan} sel={pickIt} />;
+        })}
+        {/* which way each unit and fan blows: above the unit, beside the fan */}
+        {show.arrows && project.items.filter((i) => i.type !== 'out').map((i) => {
+          const way = blows(project, i), roof = !way.x && !way.y, unit = i.type === 'unit', out = unit ? 4 : 2.4;
+          const at = v3(i.x + way.x * out, i.y + way.y * out, heightOf(i) + (roof ? 2 : unit ? 2.8 : 0));
+          return (
+            <mesh key={'flow' + i.id} position={at} quaternion={new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), roof ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(way.x, 0, way.y))} raycast={() => null}>
+              <coneGeometry args={[0.7, 2.2, 12]} />
+              <meshBasicMaterial color={unit ? col.ink : col.fan} />
+            </mesh>
+          );
         })}
         {show.arrows && c.E.filter((e) => e.used && e.q && e.net > 3).map((e, i) => {
           const d = new THREE.Vector3(Math.sign(e.end.x - e.from.x), 0, Math.sign(e.end.y - e.from.y));
