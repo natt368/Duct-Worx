@@ -1,7 +1,7 @@
 /* The 2D drawing. Coordinates are feet; `view` says which part of the building is on screen. */
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { blows, calc, ductEnds, faceOf, key, type Calc, type XY } from '../core/calc';
-import { DEFAULT_CFM, addDucts, connect, dragEnd, exactEnd, inBuilding, itemAt, move, onWall, quant, resizeRoom, route, snapPoint, straighten, type Ref } from '../core/edit';
+import { DEFAULT_CFM, addDucts, anywhere, extent, connect, dragEnd, exactEnd, inBuilding, itemAt, move, onWall, quant, resizeRoom, route, snapPoint, straighten, type Ref } from '../core/edit';
 import { feet, parseFeet, whole } from '../core/format';
 import { newId, type Duct, type Project } from '../core/types';
 import { looking, useStore, type Selection } from '../state/store';
@@ -30,7 +30,7 @@ const HINT: Record<string, string> = {
   opening: 'Tap near an outside wall to add a door or opening.',
   out: 'Tap where air should come out. Near a duct, it snaps on.',
   unit: 'Tap where the makeup air unit goes.',
-  fan: 'Tap where a fan pulls air out of the building.',
+  fan: 'Tap where the fan sits. It can be outside the walls.',
   measure: 'Drag, or tap two points, to measure a distance.',
   scale: 'Set the scale: tap two points on the picture that you know the real distance between.',
 };
@@ -65,8 +65,8 @@ export function Plan() {
 
   /* leaves room for the hint above and the buttons below */
   const fitted = (): View => {
-    const top = size.h > 330 ? 34 : 10, bottom = 52, k = Math.max(1, Math.min(size.w / (s.length + 9), (size.h - top - bottom) / (s.width + 6)));
-    return { x: s.length / 2, y: s.width / 2 + (bottom - top) / 2 / k, k, fitted: true };
+    const top = size.h > 330 ? 34 : 10, bottom = 52, e = extent(project), k = Math.max(1, Math.min(size.w / (e.x1 - e.x0 + 14), (size.h - top - bottom) / (e.y1 - e.y0 + 12)));
+    return { x: (e.x0 + e.x1) / 2, y: (e.y0 + e.y1) / 2 + (bottom - top) / 2 / k, k, fitted: true };
   };
   const fit = () => { if (size.w) setView(fitted()); };
   useEffect(() => { if (size.w && (!view || view.fitted)) fit(); }, [size.w, size.h, s.length, s.width]);
@@ -113,7 +113,13 @@ export function Plan() {
     const st = useStore.getState();
     if (d.kind === 'measure' || d.kind === 'scale') return setDraw({ ...d, done: true });
     cancelDraw();
-    if (d.kind === 'duct') { st.commit(addDucts(st.project!, route(st.project!, d.a, d.to))); useStore.setState({ sel: null }); return; }
+    /* one thing drawn, then back to Select */
+    if (d.kind === 'duct') {
+      const routed = route(st.project!, d.a, d.to);
+      st.commit(addDucts(st.project!, routed));
+      useStore.setState(routed.length ? { sel: null, tool: 'select' } : { sel: null });
+      return;
+    }
     const w = quant(Math.abs(d.a.x - d.to.x)), h = quant(Math.abs(d.a.y - d.to.y));
     if (w < 1 || h < 1) return;
     const id = newId();
@@ -177,8 +183,7 @@ export function Plan() {
       const done = connect(project, first, hit.id);
       if ('why' in done) { setSaid(done.why); return; }
       st.commit(done.p);
-      setFirst(null);
-      setSaid('Connected. Tap another duct, or press Undo.');
+      useStore.setState({ tool: 'select', sel: null });
       return;
     }
     if (twoPoint(tool)) {
@@ -190,13 +195,13 @@ export function Plan() {
       return;
     }
     if (tool === 'out' || tool === 'unit' || tool === 'fan') {
-      const at = tool === 'out' ? snapPoint(project, w, reach, false) : inBuilding(project, w);
+      const at = tool === 'out' ? snapPoint(project, w, reach, false) : tool === 'fan' ? anywhere(project, w) : inBuilding(project, w);
       /* tapping one that is already there picks it: a second on top would be invisible and double the air */
       const there = itemAt(project, tool, at, Math.max(0.5, reach));
-      if (there) { useStore.setState({ sel: { kind: 'item', id: there.id } }); return; }
+      if (there) { useStore.setState({ sel: { kind: 'item', id: there.id }, tool: 'select' }); return; }
       const id = newId();
       st.commit({ ...project, items: [...project.items, { id, type: tool, x: at.x, y: at.y, cfm: DEFAULT_CFM[tool], name: '' }] });
-      useStore.setState({ sel: { kind: 'item', id } });
+      useStore.setState({ sel: { kind: 'item', id }, tool: 'select' });
       return;
     }
     if (tool === 'opening') {
@@ -234,7 +239,7 @@ export function Plan() {
     }
     if (prev) pointers.current.set(e.pointerId, q);
     if (e.pointerType === 'mouse' && !d && (twoPoint(tool) ? tool !== 'scale' && !(draw && !draw.done) : tool === 'out' || tool === 'unit' || tool === 'fan'))
-      setHover(tool === 'duct' || tool === 'out' ? snapPoint(project, w, reach, tool === 'duct') : inBuilding(project, w));
+      setHover(tool === 'duct' || tool === 'out' ? snapPoint(project, w, reach, tool === 'duct') : tool === 'fan' ? anywhere(project, w) : inBuilding(project, w));
     else if (hover) setHover(null);
     if (draw && !draw.done && twoPoint(tool)) setDraw({ ...draw, to: snapFor(tool, w, draw.a) });
     if (!d) return;

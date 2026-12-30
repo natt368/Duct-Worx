@@ -15,6 +15,14 @@ export const inBuilding = (p: Project, v: XY): XY => ({
   y: Math.min(p.settings.width, Math.max(0, snapValue(v.y, p.settings.snap))),
 });
 
+/** Exhaust fans usually hang on the outside of a wall or sit beside the building, so they snap without being held inside it. */
+export const anywhere = (p: Project, v: XY): XY => ({ x: snapValue(v.x, p.settings.snap), y: snapValue(v.y, p.settings.snap) });
+/** The box that holds the building and everything placed around it, for fitting a drawing to the page. */
+export function extent(p: Project): { x0: number; y0: number; x1: number; y1: number } {
+  const xs = [0, p.settings.length, ...p.items.map((i) => i.x)], ys = [0, p.settings.width, ...p.items.map((i) => i.y)];
+  return { x0: Math.min(...xs), y0: Math.min(...ys), x1: Math.max(...xs), y1: Math.max(...ys) };
+}
+
 /** Snap to a unit or outlet, then to a duct, then to the grid. `reach` is the finger/mouse radius in feet. */
 export function snapPoint(p: Project, v: XY, reach: number, items = true, skip: string[] = []): XY {
   if (items) {
@@ -182,7 +190,7 @@ export function move(from: Project, ref: Ref, dx: number, dy: number, reach: num
     const old = { x: o.x, y: o.y };
     const joined = o.type === 'fan' ? [] : p.ducts.filter((d) => ductEnds(d).some((z) => key(z) === key(old)));
     const raw = { x: o.x + dx, y: o.y + dy };
-    const q = o.type === 'out' && !joined.length ? snapPoint(p, raw, reach, false) : inBuilding(p, raw);
+    const q = o.type === 'fan' ? anywhere(p, raw) : o.type === 'out' && !joined.length ? snapPoint(p, raw, reach, false) : inBuilding(p, raw);
     /* a wobble of a few inches while dragging must not put a tiny jog and two elbows in the run */
     for (const d of joined) {
       const z = ductEnds(d), far = key(z[0]) === key(old) ? z[1] : z[0];

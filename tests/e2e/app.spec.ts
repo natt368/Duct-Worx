@@ -34,6 +34,7 @@ async function layOut(page: Page) {
   await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(b.x, b.y, { steps: 4 }); await page.mouse.up();
   await tool(page, 'Outlet');
   await click(page, 70, 20);
+  await tool(page, 'Outlet');
   await click(page, 40, 34);
 }
 
@@ -517,7 +518,9 @@ test('connect: tap two ducts that are apart and the run between them is drawn', 
   await click(page, 20, 20);
   await expect(page.getByText('Now tap the duct to join it to.')).toBeVisible();
   await click(page, 50, 30);
-  await expect(page.getByText(/^Connected\./)).toBeVisible();
+  const select = page.getByRole('toolbar').getByRole('button', { name: 'Select' });
+  await expect(select).toHaveAttribute('aria-pressed', 'true');
+  await tool(page, 'Connect');
   await click(page, 20, 20);
   await click(page, 50, 30);
   await expect(page.getByText('Those two are already connected.')).toBeVisible();
@@ -564,4 +567,17 @@ test('flow direction: the arrow on a unit and a fan turns, and is kept', async (
   await expect(page.getByTestId('status')).toHaveText('Saved in this browser only');
   await page.reload();
   await expect(flow.nth(1)).toHaveAttribute('transform', /^rotate\(180 /);
+});
+
+test('exhaust fan: can be placed outside the building, blows away from it, and is no warning', async ({ page }) => {
+  await newProject(page, 'Outside fan');
+  await tool(page, 'Exhaust fan');
+  await click(page, -3, 20);
+  /* pointing left, away from the wall beside it */
+  await expect(page.getByTestId('flow')).toHaveAttribute('transform', /^rotate\(180 -3 /);
+  await expect(page.getByRole('toolbar').getByRole('button', { name: 'Select' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.getByText('outside the building walls')).toHaveCount(0);
+  await expect(page.getByTestId('status')).toHaveText('Saved in this browser only');
+  await page.reload();
+  await expect(page.getByTestId('flow')).toHaveAttribute('transform', /^rotate\(180 -3 /);
 });
