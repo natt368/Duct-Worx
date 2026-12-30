@@ -488,6 +488,8 @@ test('guards: no hidden double outlet, no unsaveable size, typed length read bac
   await wide.fill('20000');
   await wide.press('Enter');
   await expect(page.getByRole('alert')).toContainText('nothing was changed');
+  /* saving follows a moment after the last change: reloading sooner would read an older copy */
+  await expect(page.getByTestId('status')).toHaveText('Saved in this browser only');
   await page.reload();
   const file = await download(page, async () => { await page.getByRole('button', { name: /^Export/ }).click(); await page.getByRole('button', { name: /Project file/ }).click(); });
   const saved = JSON.parse(file.data.toString());
