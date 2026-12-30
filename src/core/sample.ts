@@ -1,5 +1,5 @@
 import { newProject } from './schema';
-import { newId, type ItemType, type Project } from './types';
+import { DUST, newId, type ItemType, type Project } from './types';
 
 /** The finished example job from the prototype. */
 export function exampleShop(): Project {
@@ -16,5 +16,18 @@ export function exampleShop(): Project {
   /* grilles hang below the main, and the two rooms have their own ceilings */
   p.items = p.items.map((i) => (i.type === 'out' ? { ...i, z: 11 } : i));
   p.rooms = p.rooms.map((r) => ({ ...r, use: r.name === 'Office' ? ('office' as const) : ('wash bay' as const), ceiling: r.name === 'Office' ? 14 : 16 }));
+  return p;
+}
+
+/** A small wood shop: a collector, a main with three Y branches at 45°, and a drop to each machine. */
+export function exampleDustShop(): Project {
+  const p = newProject('Example wood shop', { ...DUST, length: 48, width: 30 });
+  const D = (x1: number, y1: number, x2: number, y2: number) => ({ id: newId(), x1, y1, x2, y2 });
+  const machine = (name: string, x: number, y: number) => ({ id: newId(), type: 'out' as const, x, y, cfm: 400, open: '4', z: 3, name });
+  p.ducts = [D(4, 8, 42, 8), D(10, 8, 20, 18), D(20, 8, 32, 20), D(30, 8, 40, 18)];
+  p.items = [
+    { id: newId(), type: 'unit', x: 4, y: 8, cfm: 1200, open: '6', name: '' },
+    machine('Table saw', 42, 8), machine('Band saw', 20, 18), machine('Miter saw', 32, 20), machine('Router table', 40, 18),
+  ];
   return p;
 }

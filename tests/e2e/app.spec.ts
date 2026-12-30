@@ -664,3 +664,10 @@ test('drags the building outline bigger', async ({ page }) => {
   await page.mouse.up();
   await expect(page.getByTestId('walls')).not.toContainText("94' ×");
 });
+
+test('opens the example dust shop', async ({ page }) => {
+  await page.goto('./#/dust');
+  await page.getByRole('button', { name: 'Try the example shop' }).click();
+  await expect(page.getByTestId('status')).toBeVisible();
+  await expect(page.getByText('1,200 CFM collector')).toBeVisible();
+});
