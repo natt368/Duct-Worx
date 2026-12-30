@@ -11,6 +11,7 @@ import { Icon } from './Icon';
 import { JobSettings, SHAPES } from './Settings';
 
 type ListKey = 'rooms' | 'ducts' | 'items' | 'openings';
+import { sideNames } from './DrawSide';
 const sizeCheck = (v: string) => (!v || parseSize(v) ? null : 'Type a size like 14 or 20x12');
 
 function Panel({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
@@ -94,6 +95,14 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
         )}
         {num<Item>('items', o, 'cfm', dust && o.type === 'unit' ? 'Rated airflow, CFM' : 'Airflow, CFM')}
         {o.type !== 'fan' && str<Item>('items', o, 'open', dust ? (o.type === 'unit' ? 'Collector inlet, in (6 or 8)' : 'Port size on the machine, in (4)') : o.type === 'unit' ? 'Unit opening, in (14 or 20x12)' : 'Outlet size, in (24x12 or 14)', 'Same as the duct', sizeCheck)}
+        {o.type === 'unit' && (
+          <>
+            {str<Item>('items', o, 'out', dust ? 'Collector outlet, in (6 or 8)' : 'Fresh air intake, in (14 or 20x12)', 'Same as the duct', sizeCheck)}
+            <p>
+              {sideNames(dust).map((name, i) => <button key={name} onClick={() => useStore.setState({ tool: 'duct', sel: null, drawSecond: i === 1 })}>Draw duct from the {name.toLowerCase()}</button>)}
+            </p>
+          </>
+        )}
         {dust && o.type === 'out' && <p className="mut">Airflow and port are starting numbers. Use the maker's figures for your machine if you have them.</p>}
         {o.type === 'fan' && (
           <>

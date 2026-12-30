@@ -32,7 +32,7 @@ export interface Room {
   ach?: number;
 }
 export interface Opening { id: string; name: string; x: number; y: number; width: number; vertical: boolean }
-export interface Duct { id: string; x1: number; y1: number; x2: number; y2: number; size?: string; shape?: Shape;
+export interface Duct { second?: true; id: string; x1: number; y1: number; x2: number; y2: number; size?: string; shape?: Shape;
   /** height of the duct centre above the floor, ft; blank = project setting */
   z?: number }
 export interface Item { id: string; type: ItemType; x: number; y: number; cfm: number; name: string; open?: string;

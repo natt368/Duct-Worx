@@ -7,6 +7,8 @@ import { newId, type Duct, type Project } from '../core/types';
 import { looking, useStore, type Selection } from '../state/store';
 import { BottomStrip, TopStrip, Zoom } from './Overlay';
 import { snapOptions } from './Settings';
+import { SnapToggle } from './SnapToggle';
+import { DrawSide, drawHeight, sideNames } from './DrawSide';
 import { useSize } from './useSize';
 
 /** `fitted` means the whole building is being shown, so it refits when the window or a panel changes size */
@@ -68,6 +70,7 @@ export function Plan() {
   const drag = useRef<Drag | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const c = useMemo(() => calc(project), [project]);
+  const drawZ = useStore((st) => st.drawZ);
   const s = project.settings;
 
   /* leaves room for the hint above and the buttons below */
@@ -123,7 +126,7 @@ export function Plan() {
     /* one thing drawn, then back to Select */
     if (d.kind === 'duct') {
       const routed = newRun(st.project!, d.a, d.to);
-      st.commit(addDucts(st.project!, routed));
+      st.commit(addDucts(st.project!, routed, { z: drawHeight(), second: st.drawSecond }));
       useStore.setState(routed.length ? { sel: null, tool: 'select' } : { sel: null });
       return;
     }
@@ -374,6 +377,15 @@ export function Plan() {
             <button type="button" onClick={cancelDraw}>Cancel</button>
           </form>
         )}
+        {tool === 'duct' && (
+          <>
+            <DrawSide />
+            <label className="snap">Height, ft
+              <input aria-label="Height, ft" size={4} inputMode="decimal" placeholder="auto" value={drawZ} onChange={(e) => useStore.setState({ drawZ: e.target.value })} />
+            </label>
+          </>
+        )}
+        <SnapToggle />
         <label className="snap">Snap
           <select aria-label="Snap" value={s.snap} onChange={(e) => { const st = useStore.getState(); st.commit({ ...st.project!, settings: { ...st.project!.settings, snap: +e.target.value } }); }}>
             {snapOptions(s.snap)}
@@ -494,10 +506,11 @@ const Drawing = memo(function Drawing({ project: P, c, k, sel }: { project: Proj
       {P.rooms.map((r) => <Label key={r.id} x={r.x + 7 / k} y={r.y + fs * 1.4} fs={fs} k={k} textAnchor="start">{r.name || whole(r.w * r.h) + ' ft²'}</Label>)}
       {c.E.map((e, i) => {
         const vert = e.a.x === e.b.x, w = Math.max(e.s.w / 12, 5 / k), o = w / 2 + fs * 0.45, { x, y } = e.mid;
-        if (e.net * k <= e.s.t.length * 7 + 22) return null;
+        const text = e.second ? `${e.s.t} ${sideNames(s.system === 'dust')[1].toLowerCase()}` : e.s.t;
+        if (e.net * k <= text.length * 7 + 22) return null;
         return vert
-          ? <Label key={i} x={x + o + fs * 0.75} y={y} fs={fs} k={k} transform={`rotate(-90 ${x + o + fs * 0.75} ${y})`}>{e.s.t}</Label>
-          : <Label key={i} x={x} y={y - o} fs={fs} k={k}>{e.s.t}</Label>;
+          ? <Label key={i} x={x + o + fs * 0.75} y={y} fs={fs} k={k} transform={`rotate(-90 ${x + o + fs * 0.75} ${y})`}>{text}</Label>
+          : <Label key={i} x={x} y={y - o} fs={fs} k={k}>{text}</Label>;
       })}
       {P.items.map((o) => {
         const z = (o.type === 'out' ? faceOf(o)?.d : undefined) ?? Math.max(o.type === 'unit' ? 5 : 2, (o.type === 'unit' ? 34 : 18) / k);

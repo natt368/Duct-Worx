@@ -125,7 +125,7 @@ export function summarize(p: Project, c: Calc): Summary {
     const onRun = live.filter((o) => (c.N[key(o)]?.kids.length ?? 0) > 0);
     if (onRun.length) say(`${onRun.length} machine${many(onRun.length, ' sits', 's sit')} on the run itself, so no Y or branch is counted for ${many(onRun.length, 'it', 'them')}. Move ${many(onRun.length, 'it', 'them')} off to the side and draw a branch.`, items(onRun));
     const least = (e: Calc['E'][number]) => (e.flows.length > 1 ? s.minMain ?? 3500 : s.minBranch ?? 4000);
-    const carry = c.E.filter((e) => e.used && e.q);
+    const carry = c.E.filter((e) => !e.second && e.used && e.q);
     const slow = carry.filter((e) => e.v < least(e) * 0.97);
     if (slow.length) say(`${slow.length} section${many(slow.length, ' is', 's are')} too slow to carry chips, down to ${whole(Math.min(...slow.map((e) => e.v)))} ft/min. Use a smaller size.`, ducts(slow));
     /* a main sized for the big machine can be too slow when only a small one is open */
@@ -151,7 +151,8 @@ export function summarize(p: Project, c: Calc): Summary {
   if (stacked.length) say('Two of the same item sit on one spot, so its air is counted twice. Delete the extra one.', items(stacked));
   const outside = (q: { x: number; y: number }) => q.x < -0.01 || q.y < -0.01 || q.x > s.length + 0.01 || q.y > s.width + 0.01;
   /* duct that runs from a unit outside, corners and all, is meant to be out there */
-  const yard = new Set(units.filter(outside).map(key));
+  /* and so is an intake or a discharge, which is there to reach outdoors */
+  const yard = new Set([...units.filter(outside), ...p.ducts.filter((d) => d.second).flatMap((d) => [{ x: d.x1, y: d.y1 }, { x: d.x2, y: d.y2 }])].map(key));
   for (let grew = true; grew;) {
     grew = false;
     for (const d of p.ducts) {

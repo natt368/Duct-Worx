@@ -5,7 +5,10 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { blows, calc, faceOf, heading } from '../core/calc';
-import { whole } from '../core/format';
+import { addDucts, newRun, snapPoint } from '../core/edit';
+import { feet, whole } from '../core/format';
+import { SnapToggle } from './SnapToggle';
+import { DrawSide, drawHeight, sideNames } from './DrawSide';
 import { solids, type Part } from '../core/solid';
 import type { Item } from '../core/types';
 import { looking, useStore, type Selection } from '../state/store';
@@ -56,8 +59,9 @@ function PlaceTags({ tags, layer, insets }: { tags: Tag[]; layer: RefObject<HTML
   return null;
 }
 
+let drawingNow = false;
 const pick = (sel: Selection) => (e: ThreeEvent<MouseEvent>) => {
-  if (e.delta > 4) return; /* that was a drag to orbit */
+  if (e.delta > 4 || drawingNow) return; /* that was a drag to orbit */
   /* rooms are see-through: a duct or outlet inside or behind one is what was meant */
   if (sel?.kind === 'room' && e.intersections.some((i) => !i.eventObject.userData.room)) return;
   e.stopPropagation();
@@ -173,6 +177,50 @@ function Rig({ id, look, building, insets, api, onFree, onLost }: {
   return null;
 }
 
+type Surface = 'height' | 'floor' | 'ceiling' | 'walls';
+export interface Spot { x: number; y: number; z: number; on?: 'item' | 'duct' }
+interface Aim { at(px: number, py: number): Spot | null }
+
+/** Turns a tap on the picture into a point in the building: an existing connection if one is under the finger, else the chosen surface. */
+function Aimer({ aim, surface, height, size, targets }: { aim: RefObject<Aim | null>; surface: Surface; height: number; size: [number, number, number]; targets: Spot[] }) {
+  const camera = useThree((s) => s.camera), gl = useThree((s) => s.gl), view = useThree((s) => s.size);
+  const [L, W, H] = size;
+  aim.current = {
+    at: (px, py) => {
+      const box = gl.domElement.getBoundingClientRect(), x = px - box.left, y = py - box.top;
+      camera.updateMatrixWorld();
+      let best: Spot | null = null, near = 18;
+      for (const t of targets) {
+        const q = v3(t.x, t.y, t.z).project(camera);
+        const d = Math.hypot(((q.x + 1) / 2) * view.width - x, ((1 - q.y) / 2) * view.height - y);
+        if (q.z < 1 && d < near) { near = d; best = t; }
+      }
+      if (best) return best;
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(new THREE.Vector2((x / view.width) * 2 - 1, 1 - (y / view.height) * 2), camera);
+      const hit = (normal: THREE.Vector3, through: THREE.Vector3): THREE.Vector3 | null => ray.ray.intersectPlane(new THREE.Plane().setFromNormalAndCoplanarPoint(normal, through), new THREE.Vector3());
+      if (surface !== 'walls') {
+        /* resting on the floor or hung under the ceiling leaves half a foot for the duct itself */
+        const z = surface === 'floor' ? 0.5 : surface === 'ceiling' ? H - 0.5 : height;
+        const q = hit(new THREE.Vector3(0, 1, 0), v3(0, 0, z));
+        return q && { x: q.x, y: q.z, z };
+      }
+      /* only the inside face of a wall counts, so the near walls do not get in the way */
+      const walls: [THREE.Vector3, THREE.Vector3][] = [[v3(1, 0, 0), v3(0, 0, 0)], [v3(-1, 0, 0), v3(L, 0, 0)], [v3(0, 1, 0), v3(0, 0, 0)], [v3(0, -1, 0), v3(0, W, 0)]];
+      let found: { s: Spot; d: number } | null = null;
+      for (const [normal, through] of walls) {
+        if (ray.ray.direction.dot(normal) >= 0) continue;
+        const q = hit(normal, through);
+        if (!q || q.x < -0.1 || q.x > L + 0.1 || q.z < -0.1 || q.z > W + 0.1 || q.y < 0 || q.y > H) continue;
+        const d = q.distanceTo(ray.ray.origin);
+        if (!found || d < found.d) found = { s: { x: q.x, y: q.z, z: Math.round(Math.max(0.5, q.y) * 2) / 2 }, d };
+      }
+      return found?.s ?? null;
+    },
+  };
+  return null;
+}
+
 const SHOW = [['walls', 'Walls'], ['rooms', 'Rooms'], ['labels', 'Labels'], ['arrows', 'Airflow']] as const;
 
 /* a flow arrow 1 ft long pointing up, centred: a thin shaft and a head. Scaled to the length wanted. */
@@ -219,10 +267,10 @@ export default function View3D({ onLost }: { onLost: () => void }) {
     const out: Tag[] = [], sized = new Set<string>(), mine = (kind: string, id: string) => (sel?.kind === kind && sel.id === id ? 1000 : 0);
     c.E.forEach((e, i) => {
       /* one size label per duct and size, so long runs do not repeat themselves */
-      const k = e.duct + e.s.t;
+      const k = e.duct + e.s.t, side = e.second ? ' ' + sideNames(s.system === 'dust')[1].toLowerCase() : '';
       if (sized.has(k) || e.net < 2) return;
       sized.add(k);
-      out.push({ key: 's' + i, text: e.s.t, at: v3(e.mid.x, e.mid.y, e.z + (e.s.h ?? e.s.w) / 24 + 0.3), rank: e.s.de + mine('duct', e.duct) });
+      out.push({ key: 's' + i, text: e.s.t + side, at: v3(e.mid.x, e.mid.y, e.z + (e.s.h ?? e.s.w) / 24 + 0.3), rank: e.s.de + mine('duct', e.duct) });
     });
     for (const i of project.items) {
       const own = mine('item', i.id);
@@ -232,9 +280,47 @@ export default function View3D({ onLost }: { onLost: () => void }) {
     return out.sort((a, b) => b.rank - a.rank);
   }, [project, c, sel, show.labels, show.rooms]);
 
+  /* drawing straight into the 3D picture: tap where the run starts, then where it goes */
+  const [drawing, setDrawing] = useState(false);
+  const [surface, setSurface] = useState<Surface>('height');
+  const drawZ = useStore((st) => st.drawZ);
+  const [start, setStart] = useState<Spot | null>(null);
+  const [said, setSaid] = useState('');
+  const aim = useRef<Aim>(null), pressed = useRef<{ x: number; y: number } | null>(null);
+  drawingNow = drawing;
+  useEffect(() => () => { drawingNow = false; }, []);
+  const stop = () => { setDrawing(false); setStart(null); setSaid(''); };
+  const targets = useMemo<Spot[]>(() => [
+    ...project.items.filter((i) => i.type !== 'fan').map((i) => ({ x: i.x, y: i.y, z: heightOf(i), on: 'item' as const })),
+    ...c.E.flatMap((e) => [e.a, e.b].map((q) => ({ x: q.x, y: q.y, z: e.z, on: 'duct' as const }))),
+  ], [project, c]);
+  const tap = (px: number, py: number) => {
+    const found = aim.current?.at(px, py);
+    if (!found) { setSaid(surface === 'walls' ? 'Tap the inside of a wall.' : 'Tap on the drawing.'); return; }
+    const flat = found.on ? found : { ...found, ...snapPoint(project, found, 0.5, false) };
+    if (!start) { setStart(flat); setSaid(''); return; }
+    if (Math.hypot(flat.x - start.x, flat.y - start.y) < 0.5) { setSaid('For straight up or down, draw the next run at the new height: the riser is added where it starts. Tap a point off to the side.'); return; }
+    const segs = newRun(project, start, flat);
+    /* level at the height of the second tap; a run that ends on a machine stays at the height it started */
+    const z = drawHeight() && surface === 'height' ? drawHeight()! : flat.on === 'item' ? start.z : flat.z;
+    useStore.getState().commit(addDucts(project, segs, { z, second: useStore.getState().drawSecond }));
+    stop();
+  };
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') stop(); };
+    addEventListener('keydown', esc);
+    return () => removeEventListener('keydown', esc);
+  }, []);
+  const planeHeight = drawHeight() ?? s.ductElevation;
+
   return (
     <div className="fill view3d" data-testid="view3d" onPointerDown={(e) => { (document.activeElement as HTMLElement | null)?.blur?.(); e.currentTarget.closest<HTMLElement>('.plan')?.focus({ preventScroll: true }); }}>
+      <div className="fill" style={drawing ? { cursor: 'crosshair' } : undefined}
+        onPointerDownCapture={(e) => { pressed.current = e.isPrimary && e.button === 0 ? { x: e.clientX, y: e.clientY } : null; }}
+        onPointerUpCapture={(e) => { const p = pressed.current; pressed.current = null; if (drawing && p && Math.hypot(e.clientX - p.x, e.clientY - p.y) < 6) tap(e.clientX, e.clientY); }}>
       <Canvas flat frameloop="demand" camera={{ fov: 30 }} gl={{ antialias: true, preserveDrawingBuffer: true }} dpr={[1, 2]} onPointerMissed={() => useStore.setState({ sel: null })}>
+        <Aimer aim={aim} surface={surface} height={planeHeight} size={[L, W, H]} targets={targets} />
+        {start && <mesh position={v3(start.x, start.y, start.z)} raycast={() => null}><sphereGeometry args={[0.6, 16, 12]} /><meshBasicMaterial color={col.sel} depthTest={false} /></mesh>}
         <color attach="background" args={[col.bg]} />
         <ambientLight intensity={1.5} />
         <directionalLight position={[L, H * 6, W * 1.5]} intensity={1.6} />
@@ -289,12 +375,33 @@ export default function View3D({ onLost }: { onLost: () => void }) {
           const h = heading(e.from, e.end), d = new THREE.Vector3(h.x, 0, h.y);
           /* past the middle, clear of the size label */
           const on = e.net * 0.28, at = v3(e.mid.x + d.x * on, e.mid.y + d.z * on, e.z + (e.s.h ?? e.s.w) / 24 + 0.55);
-          return <Arrow key={i} at={at} to={project.settings.system === 'dust' ? d.clone().negate() : d} length={2.6} color={col.ink} />;
+          return <Arrow key={i} at={at} to={(project.settings.system === 'dust') !== !!e.second ? d.clone().negate() : d} length={2.6} color={col.ink} />;
         })}
       </Canvas>
+      </div>
       <div className="tags" ref={layer} aria-hidden="true">{tags.map((g) => <span key={g.key}>{g.text}</span>)}</div>
-      <TopStrip ref={above} hint="Drag to turn. Right-drag or two fingers to move. Scroll or pinch to zoom. Tap a part to change it." />
+      <TopStrip ref={above} hint={drawing ? said || (start ? `Now tap where the run goes. Start is ${feet(start.z)} up.` : 'Tap where the run starts: a connection, or a spot on the chosen surface. Drag still turns the view.') : 'Drag to turn. Right-drag or two fingers to move. Scroll or pinch to zoom. Tap a part to change it.'} />
       <BottomStrip ref={below}>
+        <button aria-pressed={drawing} onClick={() => (drawing ? stop() : (setDrawing(true), useStore.setState({ sel: null })))}>Draw duct</button>
+        {drawing && (
+          <>
+            <DrawSide />
+            <SnapToggle />
+            <label className="snap">Draw on
+              <select aria-label="Draw on" value={surface} onChange={(e) => { setSurface(e.target.value as Surface); setStart(null); }}>
+                <option value="height">A set height</option>
+                <option value="floor">The floor</option>
+                <option value="ceiling">The ceiling</option>
+                <option value="walls">The walls</option>
+              </select>
+            </label>
+            {surface === 'height' && (
+              <label className="snap">Height, ft
+                <input aria-label="Height, ft" size={4} inputMode="decimal" placeholder={String(s.ductElevation)} value={drawZ} onChange={(e) => useStore.setState({ drawZ: e.target.value })} />
+              </label>
+            )}
+          </>
+        )}
         <div className="group" role="group" aria-label="View from">
           {(['corner', 'top', 'front', 'side'] as const).map((p) => <button key={p} aria-pressed={view.preset === p} onClick={() => turnTo(p)}>{p[0].toUpperCase() + p.slice(1)}</button>)}
         </div>
