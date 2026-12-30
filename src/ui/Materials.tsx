@@ -1,6 +1,6 @@
 import { DUST_SAFETY } from '../core/safety';
+import { calcOf } from './calcOf';
 import { useMemo, useState } from 'react';
-import { calc } from '../core/calc';
 import { metalSheet } from '../core/draw';
 import { nest } from '../core/nest';
 import { jobFittings, materials, summarize } from '../core/report';
@@ -16,7 +16,7 @@ export function SheetMetalNote({ onSettings }: { onSettings: () => void }) {
 
 export function Materials({ onSettings }: { onSettings: () => void }) {
   const project = useStore((s) => s.project)!;
-  const c = useMemo(() => calc(project), [project]);
+  const c = useMemo(() => calcOf(project), [project]);
   const rows = materials(project, c), sum = summarize(project, c);
   const layout = useMemo(() => nest(jobFittings(project, c), project.settings.sheet), [project, c]);
   const [said, setSaid] = useState('');

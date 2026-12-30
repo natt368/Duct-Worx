@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { calc } from '../core/calc';
+import { calcOf } from './calcOf';
 import { whole } from '../core/format';
 import { summarize, type Problem } from '../core/report';
 import { useStore } from '../state/store';
@@ -7,7 +7,7 @@ import { useDismiss } from './useDismiss';
 
 export function BottomBar() {
   const project = useStore((s) => s.project)!;
-  const sum = useMemo(() => summarize(project, calc(project)), [project]);
+  const sum = useMemo(() => summarize(project, calcOf(project)), [project]);
   const [open, setOpen] = useState(false);
   const [turn, setTurn] = useState(0);
   const box = useDismiss<HTMLDivElement>(open, () => setOpen(false));

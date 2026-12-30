@@ -1,11 +1,12 @@
 /* The 3D view. Same project and selection as the plan. Drawn with three.js, nothing fetched from outside. */
+import { calcOf } from './calcOf';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { blows, calc, faceOf, heading } from '../core/calc';
-import { addDucts, addOpening, connect, inBuilding, move, newRun, placeItem, snapPoint, straighten } from '../core/edit';
+import { blows, faceOf, heading } from '../core/calc';
+import { addDucts, addOpening, connect, inBuilding, move, quant, newRun, placeItem, snapPoint, straighten } from '../core/edit';
 import { feet, whole } from '../core/format';
 import { SnapToggle } from './SnapToggle';
 import { OpeningPick } from './OpeningPick';
@@ -304,7 +305,7 @@ let shown = { walls: true, rooms: true, labels: true, arrows: true };
 export default function View3D({ onLost }: { onLost: () => void }) {
   const project = useStore((s) => s.project)!;
   const sel = useStore((s) => s.sel);
-  const c = useMemo(() => calc(project), [project]);
+  const c = useMemo(() => calcOf(project), [project]);
   const parts = useMemo(() => solids(project, c), [project, c]);
   const col = colours(useDark());
   const [view, setView] = useState<Look & { n: number }>(() => ({ preset: 'corner', ...(looking.solid[project.id] as Look | undefined), n: 0 }));
@@ -372,7 +373,9 @@ export default function View3D({ onLost }: { onLost: () => void }) {
     /* things on the floor or a wall are pointed at where they are, not at duct height */
     const low = () => (surface === 'walls' ? found : { ...found, ...aim.current!.level(px, py, 0) });
     if (tool === 'out' || tool === 'unit' || tool === 'fan') {
-      const q = low(), put = placeItem(project, tool, q, 0.5, surface === 'walls' || (surface !== 'floor' && drawHeight()) ? (surface === 'walls' ? found.z : drawHeight()) : undefined);
+      /* put down where it was tapped, at the height of what was tapped: the floor, the ceiling, a wall, a set height or a duct */
+      const q = surface === 'floor' && !found.on ? low() : found;
+      const put = placeItem(project, tool, q, 0.5, surface === 'floor' && !found.on ? undefined : surface === 'height' && !found.on ? drawHeight() : found.z);
       if (put.made) st.commit(put.p);
       return done({ kind: 'item', id: put.id });
     }
@@ -384,7 +387,7 @@ export default function View3D({ onLost }: { onLost: () => void }) {
     if (tool === 'room') {
       const q = inBuilding(project, low());
       if (!start) { setStart({ ...q, z: 0 }); setSaid(''); return; }
-      const w = Math.abs(q.x - start.x), h = Math.abs(q.y - start.y);
+      const w = quant(Math.abs(q.x - start.x)), h = quant(Math.abs(q.y - start.y));
       if (w < 1 || h < 1) { setSaid('Tap the opposite corner, at least a foot away each way.'); return; }
       const id = newId();
       st.commit({ ...project, rooms: [...project.rooms, { id, name: '', x: Math.min(start.x, q.x), y: Math.min(start.y, q.y), w, h }] });

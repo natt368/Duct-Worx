@@ -73,6 +73,10 @@ export function roomAir(p: Project, c: Calc, room: Room): RoomAir {
 /** Do two level sections overlap? Their outlines seen from above, tested edge by edge, and their heights. */
 function overlap(a: Calc['E'][number], b: Calc['E'][number]): boolean {
   const half = (e: Calc['E'][number]) => (e.s.h ?? e.s.w) / 24;
+  /* most pairs are far apart: a quick look at the boxes around them first */
+  const box = (e: Calc['E'][number]) => { const x = e.poly.map((q) => q.x), y = e.poly.map((q) => q.y); return [Math.min(...x), Math.max(...x), Math.min(...y), Math.max(...y)]; };
+  const [a0, a1, a2, a3] = box(a), [b0, b1, b2, b3] = box(b);
+  if (a1 < b0 || b1 < a0 || a3 < b2 || b3 < a2) return false;
   if (!(a.z - half(a) < b.z + half(b) - 0.02 && b.z - half(b) < a.z + half(a) - 0.02)) return false;
   return [a.poly, b.poly].every((poly) => poly.every((p, i) => {
     const q = poly[(i + 1) % poly.length], n = Math.hypot(q.x - p.x, q.y - p.y);

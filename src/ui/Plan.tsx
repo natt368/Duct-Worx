@@ -1,6 +1,7 @@
 /* The 2D drawing. Coordinates are feet; `view` says which part of the building is on screen. */
+import { calcOf } from './calcOf';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { blows, calc, ductEnds, faceOf, key, type Calc, type XY, nearestOn } from '../core/calc';
+import { blows, ductEnds, faceOf, key, type Calc, type XY, nearestOn } from '../core/calc';
 import { addDucts, addOpening, placeItem, anywhere, extent, connect, dragEnd, exactEnd, inBuilding, move, onWall, quant, resizeRoom, newRun, resizeBuilding, snapPoint, snapValue, straighten, type Ref } from '../core/edit';
 import { feet, parseFeet, whole } from '../core/format';
 import { newId, type Duct, type Project } from '../core/types';
@@ -70,7 +71,7 @@ export function Plan() {
   const [said, setSaid] = useState('');
   const drag = useRef<Drag | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
-  const c = useMemo(() => calc(project), [project]);
+  const c = useMemo(() => calcOf(project), [project]);
   const drawZ = useStore((st) => st.drawZ);
   const s = project.settings;
 
