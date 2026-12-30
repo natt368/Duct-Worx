@@ -3,6 +3,7 @@ import { calc } from '../../src/core/calc';
 import { make, std } from '../../src/core/fittings';
 import { jobFittings, materials, summarize } from '../../src/core/report';
 import { newProject, readProject, writeProject } from '../../src/core/schema';
+import { exampleDustShop } from '../../src/core/sample';
 import { dustSize } from '../../src/core/sizing';
 import { DUST, type Item, type Project } from '../../src/core/types';
 import { openEnds } from './joints';
@@ -126,5 +127,15 @@ describe('mistakes that would cost money', () => {
     const c = calc(p), main = c.E.filter((e) => e.duct === 'main');
     const reducers = main.reduce((a, e) => a + e.tr.reduce((s, t) => s + t.L, 0), 0);
     expect(main.reduce((a, e) => a + e.net, 0) + c.extra.reduce((a, x) => a + x.len, 0) + reducers + 2.5).toBeCloseTo(40, 6);
+  });
+});
+
+describe('the example wood shop', () => {
+  it('has nothing wrong with it, three Ys, and every pattern drawn', () => {
+    const p = exampleDustShop(), c = calc(p), s = summarize(p, c), f = jobFittings(p);
+    expect(s.problems).toEqual([]);
+    expect(f.filter((q) => q.type === 'wye').reduce((n, q) => n + q.qty, 0)).toBe(3);
+    expect(f.every((q) => q.b)).toBe(true);
+    expect(readProject(writeProject(p)).ducts).toEqual(p.ducts);
   });
 });
