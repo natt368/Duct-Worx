@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { calc, onDuct } from '../../src/core/calc';
-import { addDucts, newRun, straighten } from '../../src/core/edit';
+import { addDucts, move, newRun, straighten } from '../../src/core/edit';
 import { jobFittings, materials, summarize } from '../../src/core/report';
 import { newProject, readProject, writeProject } from '../../src/core/schema';
 import { solids } from '../../src/core/solid';
@@ -76,5 +76,70 @@ describe('duct at any angle', () => {
     expect(q.label).toMatch(/^45° round branch/);
     expect(q.b).toBeTruthy();
     whole(p);
+  });
+});
+
+describe('angled duct mistakes that would cost money', () => {
+  const wye = (angle: number) => {
+    const p = blank(true);
+    p.items = [unit(5, 20, 1200), out('far', 65, 20, 400, '4')];
+    const r = (angle * Math.PI) / 180;
+    p.ducts = [{ id: 'm', x1: 5, y1: 20, x2: 65, y2: 20 }, { id: 'br', x1: 20, y1: 20, x2: 20 + 12 * Math.cos(r), y2: 20 + 12 * Math.sin(r) }];
+    p.items.push(out('b', p.ducts[1].x2, p.ducts[1].y2, 400, '4'));
+    return p;
+  };
+
+  it('counts every inch of main around a Y, however long its branch side', () => {
+    for (const angle of [45, 90])
+      for (const L of [6, 30]) {
+        const p = wye(angle), label = jobFittings(p).find((f) => f.type === 'wye')!.label;
+        p.fittingOverrides[label] = { L };
+        const c = calc(p), main = c.E.filter((e) => e.duct === 'm');
+        const body = c.F[label].par.M / 12, reducers = main.reduce((s, e) => s + e.tr.reduce((q, t) => q + (t.f === label ? 0 : t.L), 0), 0);
+        expect(main.reduce((s, e) => s + e.net, 0) + c.extra.reduce((s, x) => s + x.len, 0) + body + reducers + 2.5).toBeCloseTo(60, 1);
+      }
+  });
+
+  it('gives no pattern for a tap too flat to make', () => {
+    const p = wye(20);
+    p.settings.branch = 'tee';
+    const q = jobFittings(p).find((f) => f.type === 'tap')!;
+    expect(q.par.a).toBe(20);
+    expect(q.b).toBeUndefined();
+    expect(summarize(p, calc(p)).problems.map((x) => x.text).join()).toMatch(/cannot be drawn/);
+  });
+
+  it('names Ys of different angles apart, and ignores a kink too small to form', () => {
+    const p = wye(50);
+    expect(jobFittings(p).find((f) => f.type === 'wye')!.label).toMatch(/^50° Y branch/);
+    const q = blank();
+    q.items = [unit(10, 10, 400), out('a', 50, 11)];
+    q.ducts = [{ id: '1', x1: 10, y1: 10, x2: 30, y2: 10 }, { id: '2', x1: 30, y1: 10, x2: 50, y2: 11 }];
+    expect(jobFittings(q).some((f) => f.type === 'relb')).toBe(false);
+  });
+
+  it('does not call two parallel 45° branches a clash', () => {
+    const p = wye(45);
+    p.items.push(out('c', 30 + 12 * Math.SQRT1_2, 20 + 12 * Math.SQRT1_2, 400, '4'));
+    p.ducts.push({ id: 'br2', x1: 30, y1: 20, x2: 30 + 12 * Math.SQRT1_2, y2: 20 + 12 * Math.SQRT1_2 });
+    expect(summarize(p, calc(p)).problems.map((x) => x.text).join()).not.toMatch(/run into/);
+  });
+
+  it('keeps branches on a slanted main when its end or a branch is moved', () => {
+    let p = blank();
+    p.items = [unit(5, 5), out('far', 45, 25), out('b', 25, 30)];
+    p.ducts = [{ id: 'm', x1: 5, y1: 5, x2: 45, y2: 25 }, { id: 'br', x1: 25, y1: 15, x2: 25, y2: 30 }];
+    for (const [ref, dx, dy] of [[{ kind: 'item', id: 'far' }, 0, 10], [{ kind: 'duct', id: 'br' }, 4, 0]] as const) {
+      const next = move(p, ref, dx, dy, 0.5);
+      expect(calc(next).E.every((e) => e.used)).toBe(true);
+    }
+  });
+
+  it('attaches on the machine’s side when the collector is partway along the main', () => {
+    const p = blank(true);
+    p.items = [unit(60, 20, 1200), out('l', 5, 20, 400, '4'), out('r', 75, 20, 400, '4'), out('b', 70, 30, 400, '4')];
+    p.ducts = [{ id: 'm', x1: 5, y1: 20, x2: 75, y2: 20 }];
+    const [s] = newRun(p, { x: 62, y: 20 }, { x: 70, y: 30 });
+    expect(s).toEqual({ x1: 60, y1: 20, x2: 70, y2: 30 });
   });
 });

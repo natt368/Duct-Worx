@@ -71,6 +71,8 @@ export const heading = (a: XY, b: XY): XY => {
 };
 /** How far round b is from a, in whole degrees, 0 to 180. */
 export const angleBetween = (a: XY, b: XY): number => Math.round((Math.acos(Math.min(1, Math.max(-1, a.x * b.x + a.y * b.y))) * 180) / Math.PI);
+/** A kink this small is taken up in the joint: nobody forms a 3° elbow. */
+export const STRAIGHT = 5;
 const same = (a: XY, b: XY) => Math.abs(a.x - b.x) < 0.02 && Math.abs(a.y - b.y) < 0.02;
 export const key = (p: XY): string => p.x + ',' + p.y;
 export const ductEnds = (d: Pick<Duct, 'x1' | 'y1' | 'x2' | 'y2'>): [XY, XY] => [{ x: d.x1, y: d.y1 }, { x: d.x2, y: d.y2 }];
@@ -243,7 +245,7 @@ export function calc(p: Project): Calc {
       continue;
     }
     const par = n.par!;
-    const turn = par.inn && bend(par.inn, e) > 1 && !differs(par.inn.z, e.z), u = dir(e);
+    const turn = par.inn && bend(par.inn, e) > STRAIGHT && !differs(par.inn.z, e.z), u = dir(e);
     n.dp = par.dp + e.loss + (e.len * friction(e.q, e.s.de)) / 100 + (turn ? (par.kids.length > 1 ? LOSS.branch : LOSS.elbow) * velocityPressure(e.v) : 0);
     let drop = 0, fall: Riser | undefined;
     const dz = n.out ? itemZ[key(n)] : undefined;
@@ -274,26 +276,30 @@ export function calc(p: Project): Calc {
       continue;
     }
     if (k.length === 1 && differs(k[0].z, e.z)) { start(k[0], e.s, 0); continue; }
-    if (k.length === 1 && bend(e, k[0]) > 1) {
+    if (k.length === 1 && bend(e, k[0]) > STRAIGHT) {
       const c = k[0], deg = bend(e, c), lead = deg === 90 ? '' : `${deg}° `;
       const named = (kind: string) => (lead ? `${lead}${kind.toLowerCase()} elbow` : `${kind} elbow`);
       const q = e.s.r ? put('relb', { D: e.s.w, a: deg }, `${named('Round')}, ${e.s.t}`) : put('belb', { W: e.s.w, H: e.s.h!, a: deg }, `${named('Square')}, ${e.s.t}`);
       /* how far the elbow reaches back along each duct from the corner */
-      const rc = ((e.s.r ? q.par.R : q.par.T + e.s.w / 2) / 12) * Math.tan((Math.min(deg, 150) * Math.PI) / 360);
+      const rc = ((e.s.r ? q.par.R : q.par.T + e.s.w / 2) / 12) * Math.tan((Math.min(deg, 175) * Math.PI) / 360);
       e.t1 = rc;
       start(c, e.s, rc);
       later.push({ n, e, c, rc, f: q.label });
       continue;
     }
-    const st = k.find((c) => bend(e, c) <= 1), br = k.filter((c) => c !== st);
+    const st = k.find((c) => bend(e, c) <= STRAIGHT), br = k.filter((c) => c !== st);
     const isY = (c: Edge) => set.branch === 'wye' && !!e.s.r && !!c.s.r && !differs(c.z, e.z) && bend(e, c) < 170 && bend(e, c) > 10;
     const tees = br.filter((c) => !isY(c)), ys = br.filter(isY);
-    /* a saddle leaves the main at 30 to 90; one leaning back is the same pattern turned round */
-    const lateral = (c: Edge) => Math.max(30, Math.min(bend(e, c), 180 - bend(e, c)));
-    const slope = (c: Edge) => Math.sin((lateral(c) * Math.PI) / 180);
-    let m = tees.length ? Math.max(...tees.map((c) => c.s.w / 24 / slope(c))) + 0.25 : 0, before = 0, redLen = 0;
+    /* a saddle leaning back is the same pattern turned round; one flatter than 30° has no pattern and says so */
+    const lateral = (c: Edge) => Math.min(bend(e, c), 180 - bend(e, c));
+    const slope = (c: Edge) => Math.sin((Math.max(10, lateral(c)) * Math.PI) / 180);
+    /* how far down the main the hole reaches: a leaning branch moves its hole along */
+    const hole = (c: Edge) => Math.max(0, c.s.w / 24 / slope(c) + ((e.s.w / 24) * Math.cos((bend(e, c) * Math.PI) / 180)) / slope(c));
+    let m = tees.length ? Math.max(...tees.map(hole)) + 0.25 : 0, before = 0, redLen = 0;
+    /* where the first Y body starts, past the joint */
+    let first: number | undefined;
     let after: number | undefined;
-    if (set.branch === 'wye') plainTees.push(...tees.filter((c) => e.s.r && c.s.r).map((c) => c.duct));
+    if (set.branch === 'wye') plainTees.push(...tees.filter((c) => e.s.r && c.s.r && differs(c.z, e.z)).map((c) => c.duct));
     ys.forEach((c, i) => {
       /* the first Y also takes the step down to the next size of main */
       const step = i === 0 && st && st.s.r && !differs(st.z, e.z) ? st.s.w : e.s.w;
@@ -301,10 +307,12 @@ export function calc(p: Project): Calc {
       const v = dir(c), deg = bend(e, c);
       /* a branch drawn close to 45° is just the Y, set to that angle; any other needs an elbow after it */
       const a0 = Math.abs(deg - 45) <= 8 ? deg : 45;
+      /* Ys cut at different angles are different patterns, so the name says which */
+      const kind = a0 === 45 ? 'Y branch' : `${a0}° Y branch`;
       const q = put('wye', { A: e.s.w, B: step, d: c.s.w, a: a0 },
-        step === e.s.w ? `Y branch, ${sz(c.s.w)} branch on ${e.s.t}` : `Y branch, ${e.s.t} out × ${sz(step)} in × ${sz(c.s.w)} branch`, true);
+        step === e.s.w ? `${kind}, ${sz(c.s.w)} branch on ${e.s.t}` : `${kind}, ${e.s.t} out × ${sz(step)} in × ${sz(c.s.w)} branch`, true);
       const { A, B, d, a, L, M } = q.par, ang = (a * Math.PI) / 180, turnBy = Math.abs(deg - a), th = (deg * Math.PI) / 180;
-      const elbow = turnBy > 1 ? put('relb', { D: d, a: turnBy }, `${turnBy}° round elbow, ${sz(d)}`) : null;
+      const elbow = turnBy > STRAIGHT ? put('relb', { D: d, a: turnBy }, `${turnBy}° round elbow, ${sz(d)}`) : null;
       const turn = elbow ? (elbow.par.R / 12) * Math.tan((turnBy * Math.PI) / 360) : 0;
       const end = A / 24 / Math.sin(ang) + L / 12, leg = end + turn;
       /* `reach` is how far along the branch line the corner sits; `back` how far before the joint the Y leaves the main */
@@ -313,6 +321,7 @@ export function calc(p: Project): Calc {
       const centre = -back + A / 24 / Math.tan(ang);
       before = Math.max(before, M / 24 - centre);
       after = Math.max(after ?? -1e9, M / 24 + centre);
+      first = Math.min(first ?? 1e9, centre - M / 24);
       if (Math.abs(A - B) > 1e-6 && st && !redLen) redLen = coneLength(A, B) / 12;
       const cross = Math.sign(u.x * v.y - u.y * v.x) || 1, w = { x: -u.y * cross, y: u.x * cross };
       const lean = elbow ? { x: u.x * Math.cos(ang) + w.x * Math.sin(ang), y: u.y * Math.cos(ang) + w.y * Math.sin(ang) } : v;
@@ -330,6 +339,8 @@ export function calc(p: Project): Calc {
     before = Math.max(0, before);
     /* a Y body that ends before the joint leaves a short length of main that still has to be made */
     if (after !== undefined && after < 0 && !tees.length) extra.push({ s: e.s, len: -after, duct: e.duct });
+    /* and a body that starts past the joint leaves main between the joint and itself */
+    if (first !== undefined && first > 0 && !tees.length) extra.push({ s: e.s, len: first, duct: e.duct });
     m = Math.max(m, after ?? 0, 0);
     /* the main under a straight tap is real duct */
     if (!ys.length && m) extra.push({ s: e.s, len: m, duct: e.duct });
@@ -346,7 +357,7 @@ export function calc(p: Project): Calc {
     for (const c of tees) {
       const h = e.s.w / 24;
       let q: PlanFitting | null = null;
-      const deg = lateral(c), round = e.s.r && c.s.r;
+      const deg = Math.max(1, lateral(c)), round = e.s.r && c.s.r;
       if (round) q = put('tap', { D: e.s.w, d: c.s.w, a: deg }, `${deg === 90 ? 'Round' : `${deg}° round`} branch, ${c.s.t} on ${e.s.t}`);
       else if (!e.s.r && !c.s.r) q = put('shoe', { W: c.s.w, H: c.s.h! }, `Square branch, ${c.s.t}`);
       else if (c.s.r) q = put('pipe', { D: c.s.w, L: 6 }, `Round collar on square duct, ${c.s.t}`);

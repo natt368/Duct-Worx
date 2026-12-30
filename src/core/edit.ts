@@ -83,12 +83,14 @@ export function newRun(p: Project, a: XY, b: XY): Seg[] {
   const [from, to] = machine(b) && main(a) ? [a, b] : machine(a) && main(b) ? [b, a] : [null, null];
   if (!from || !to) return [seg(a, b)];
   const d = main(from)!;
-  /* which way the air runs on that main: away from the collector */
-  const e = calc(p).E.find((x) => x.used && x.duct === d.id);
-  if (!e) return [seg(a, b)];
-  const u = heading(e.from, e.end), along = (to.x - d.x1) * u.x + (to.y - d.y1) * u.y, off = Math.abs((to.x - d.x1) * u.y - (to.y - d.y1) * u.x);
-  const at = { x: quant(d.x1 + u.x * (along - off)), y: quant(d.y1 + u.y * (along - off)) };
-  return off > 0.5 && onDuct(at, d) && !ductEnds(d).some((z) => Math.hypot(z.x - at.x, z.y - at.y) < 0.5) ? [seg(at, to)] : [seg(a, b)];
+  /* each section of the main has its own direction, away from the collector, which may sit partway along it */
+  for (const e of calc(p).E) {
+    if (!e.used || e.duct !== d.id || !e.s.r) continue;
+    const u = heading(e.from, e.end), along = (to.x - d.x1) * u.x + (to.y - d.y1) * u.y, off = Math.abs((to.x - d.x1) * u.y - (to.y - d.y1) * u.x);
+    const at = { x: quant(d.x1 + u.x * (along - off)), y: quant(d.y1 + u.y * (along - off)) };
+    if (off > 0.5 && onDuct(at, { x1: e.from.x, y1: e.from.y, x2: e.end.x, y2: e.end.y }) && !ductEnds(d).some((z) => Math.hypot(z.x - at.x, z.y - at.y) < 0.5)) return [seg(at, to)];
+  }
+  return [seg(a, b)];
 }
 
 /** An item of the same kind already at this spot, which a second one would hide under. */
@@ -181,6 +183,52 @@ const dropEmpty = (p: Project, keep?: string): Project => ({ ...p, ducts: p.duct
 
 /** Move the selected thing by dx,dy feet from where it was, stretching anything joined to it. */
 export function move(from: Project, ref: Ref, dx: number, dy: number, reach: number): Project {
+  const p = shift(from, ref, dx, dy, reach);
+  return ref.kind === 'duct' || ref.kind === 'item' ? rejoin(from, p) : p;
+}
+
+/** A branch or machine that met a slanted duct partway along still meets it after either one has moved. */
+function rejoin(from: Project, p: Project): Project {
+  const now = (id: string) => p.ducts.find((d) => d.id === id);
+  for (const host of from.ducts) {
+    const next = now(host.id);
+    if (!next) continue;
+    const moved = [host.x1, host.y1, host.x2, host.y2].join() !== [next.x1, next.y1, next.x2, next.y2].join();
+    const mid = (z: XY) => onDuct(z, host) && !ductEnds(host).some((e) => key(e) === key(z));
+    /* where a point that was on the old line belongs on the new one */
+    const onNew = (z: XY): XY => {
+      const t = Math.hypot(z.x - host.x1, z.y - host.y1) / Math.hypot(host.x2 - host.x1, host.y2 - host.y1);
+      return { x: quant(next.x1 + (next.x2 - next.x1) * t), y: quant(next.y1 + (next.y2 - next.y1) * t) };
+    };
+    for (const old of from.ducts) {
+      const d = now(old.id);
+      if (old.id === host.id || !d || !(slanted(host) || slanted(old))) continue;
+      ductEnds(old).forEach((z, k) => {
+        if (!mid(z)) return;
+        const end = ductEnds(d)[k], other = ductEnds(d)[1 - k];
+        if (onDuct(end, next)) return;
+        let to = onNew(z);
+        if (!moved) {
+          /* the main stayed put: run the branch along its own line until it meets the main again */
+          const den = (end.x - other.x) * (next.y2 - next.y1) - (end.y - other.y) * (next.x2 - next.x1);
+          const t = den ? ((next.x1 - other.x) * (next.y2 - next.y1) - (next.y1 - other.y) * (next.x2 - next.x1)) / den : -1;
+          const hit = { x: quant(other.x + (end.x - other.x) * t), y: quant(other.y + (end.y - other.y) * t) };
+          if (t > 0 && onDuct(hit, next)) to = hit;
+        }
+        d[`x${k ? 2 : 1}`] = to.x;
+        d[`y${k ? 2 : 1}`] = to.y;
+      });
+    }
+    if (moved && slanted(host))
+      for (const i of p.items) {
+        const was = from.items.find((o) => o.id === i.id);
+        if (was && i.type !== 'fan' && mid(was) && !onDuct(i, next)) Object.assign(i, onNew(was));
+      }
+  }
+  return p;
+}
+
+function shift(from: Project, ref: Ref, dx: number, dy: number, reach: number): Project {
   const p = structuredClone(from), s = p.settings;
   dx = snapValue(dx, s.snap);
   dy = snapValue(dy, s.snap);
@@ -235,10 +283,10 @@ export function move(from: Project, ref: Ref, dx: number, dy: number, reach: num
   if (!o) return p;
   /* a slanted duct moves as it is, taking with it whatever is on it */
   if (slanted(o)) {
-    const was = { ...o }, shift = (z: XY): XY => ({ x: quant(z.x + dx), y: quant(z.y + dy) });
-    for (const i of p.items) if (i.type !== 'fan' && onDuct(i, was)) Object.assign(i, shift(i));
+    const was = { ...o }, slid = (z: XY): XY => ({ x: quant(z.x + dx), y: quant(z.y + dy) });
+    for (const i of p.items) if (i.type !== 'fan' && onDuct(i, was)) Object.assign(i, slid(i));
     for (const d of p.ducts) {
-      ductEnds(d).forEach((z, k) => { if (d === o || onDuct(z, was)) { const n = shift(z); d[`x${k ? 2 : 1}`] = n.x; d[`y${k ? 2 : 1}`] = n.y; } });
+      ductEnds(d).forEach((z, k) => { if (d === o || onDuct(z, was)) { const n = slid(z); d[`x${k ? 2 : 1}`] = n.x; d[`y${k ? 2 : 1}`] = n.y; } });
     }
     return dropEmpty(p, ref.id);
   }
