@@ -534,3 +534,34 @@ test('outlet size: typed inches change the outlet drawn on the plan', async ({ p
   await expect(face).toHaveAttribute('width', '8');
   await expect(face).toHaveAttribute('height', '4');
 });
+
+test('manual: opens from Help with every picture, with and without internet', async ({ page, context }) => {
+  await page.goto('./');
+  await expect(page.getByText('Ready to work without internet.')).toBeVisible();
+  await page.reload();
+  const whole = () => page.evaluate(() => Promise.all([...document.images].map((i) => i.decode())).then(() => document.images.length));
+  await page.goto('./#/help');
+  await expect(page.getByRole('link', { name: /user manual/ })).toHaveAttribute('href', /manual\.html$/);
+  for (const offline of [false, true]) {
+    await context.setOffline(offline);
+    await page.goto('./manual.html');
+    await expect(page.getByRole('heading', { name: 'DUCT WORX user manual' })).toBeVisible();
+    expect(await whole()).toBe(6);
+  }
+});
+
+test('flow direction: the arrow on a unit and a fan turns, and is kept', async ({ page }) => {
+  await newProject(page, 'Flow');
+  await tool(page, 'Makeup unit');
+  await click(page, 10, 20);
+  const flow = page.getByTestId('flow');
+  await page.locator('aside').getByLabel('Air blows').selectOption('down');
+  await expect(flow).toHaveAttribute('transform', /^rotate\(90 /);
+  await tool(page, 'Exhaust fan');
+  await click(page, 60, 30);
+  await page.locator('aside').getByLabel('Air blows').selectOption('left');
+  await expect(flow.nth(1)).toHaveAttribute('transform', /^rotate\(180 /);
+  await expect(page.getByTestId('status')).toHaveText('Saved in this browser only');
+  await page.reload();
+  await expect(flow.nth(1)).toHaveAttribute('transform', /^rotate\(180 /);
+});

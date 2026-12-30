@@ -3,7 +3,8 @@ import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber'
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { calc, faceOf } from '../core/calc';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { blows, calc, faceOf } from '../core/calc';
 import { whole } from '../core/format';
 import { solids, type Part } from '../core/solid';
 import type { Item } from '../core/types';
@@ -174,6 +175,19 @@ function Rig({ id, look, building, insets, api, onFree, onLost }: {
 
 const SHOW = [['walls', 'Walls'], ['rooms', 'Rooms'], ['labels', 'Labels'], ['arrows', 'Airflow']] as const;
 
+/* a flow arrow 1 ft long pointing up, centred: a thin shaft and a head. Scaled to the length wanted. */
+const ARROW = mergeGeometries([
+  new THREE.CylinderGeometry(0.055, 0.055, 0.64, 8).translate(0, -0.18, 0),
+  new THREE.ConeGeometry(0.18, 0.36, 12).translate(0, 0.32, 0),
+]);
+function Arrow({ at, to, length, color }: { at: THREE.Vector3; to: THREE.Vector3; length: number; color: string }) {
+  return (
+    <mesh geometry={ARROW} position={at} scale={length} quaternion={new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), to)} raycast={() => null}>
+      <meshBasicMaterial color={color} />
+    </mesh>
+  );
+}
+
 /* kept while the page is open, so switching views does not turn things back on */
 let shown = { walls: true, rooms: true, labels: true, arrows: true };
 
@@ -252,16 +266,17 @@ export default function View3D({ onLost }: { onLost: () => void }) {
           if (i.type === 'out') return <Box key={i.id} x={i.x - fw / 2} y={i.y - fd / 2} z={z - 0.15} w={fw} d={fd} h={0.3} color={on ? col.sel : c.N[i.x + ',' + i.y]?.hit ? col.ink : col.bad} sel={pickIt} />;
           return <Box key={i.id} x={i.x - 1.2} y={i.y - 1.2} z={z - 0.5} w={2.4} d={2.4} h={1} color={on ? col.sel : col.fan} sel={pickIt} />;
         })}
+        {/* which way each unit and fan blows: above the unit, beside the fan */}
+        {show.arrows && project.items.filter((i) => i.type !== 'out').map((i) => {
+          const way = blows(project, i), roof = !way.x && !way.y, unit = i.type === 'unit', out = unit ? 4 : 2.4;
+          const at = v3(i.x + way.x * out, i.y + way.y * out, heightOf(i) + (roof ? 2 : unit ? 2.8 : 0));
+          return <Arrow key={'flow' + i.id} at={at} to={roof ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(way.x, 0, way.y)} length={3.6} color={unit ? col.ink : col.fan} />;
+        })}
         {show.arrows && c.E.filter((e) => e.used && e.q && e.net > 3).map((e, i) => {
           const d = new THREE.Vector3(Math.sign(e.end.x - e.from.x), 0, Math.sign(e.end.y - e.from.y));
           /* past the middle, clear of the size label */
           const on = e.net * 0.28, at = v3(e.mid.x + d.x * on, e.mid.y + d.z * on, e.z + (e.s.h ?? e.s.w) / 24 + 0.55);
-          return (
-            <mesh key={i} position={at} quaternion={new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), d)} raycast={() => null}>
-              <coneGeometry args={[0.45, 1.4, 12]} />
-              <meshBasicMaterial color={col.ink} />
-            </mesh>
-          );
+          return <Arrow key={i} at={at} to={d} length={2.6} color={col.ink} />;
         })}
       </Canvas>
       <div className="tags" ref={layer} aria-hidden="true">{tags.map((g) => <span key={g.key}>{g.text}</span>)}</div>

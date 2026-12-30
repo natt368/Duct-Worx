@@ -29,7 +29,11 @@ export interface Duct { id: string; x1: number; y1: number; x2: number; y2: numb
   z?: number }
 export interface Item { id: string; type: ItemType; x: number; y: number; cfm: number; name: string; open?: string;
   /** outlet, unit or fan height above the floor, ft; blank = at duct height */
-  z?: number }
+  z?: number;
+  /** which way a unit or fan blows on the plan; blank = worked out from the duct or the nearest wall */
+  dir?: Heading }
+export const HEADINGS = ['right', 'down', 'left', 'up', 'roof'] as const;
+export type Heading = (typeof HEADINGS)[number];
 export type Params = Record<string, number>;
 export interface ExtraFitting { id: string; type: string; name: string; qty: number; par: Params }
 

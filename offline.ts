@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import type { Plugin } from 'vite';
 
-const SHELL = ['manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable.png'];
+const SHELL = ['manifest.webmanifest', 'icon-192.png', 'icon-512.png', 'icon-maskable.png', 'manual.html', 'manual/start.jpg', 'manual/plan.jpg', 'manual/outlet.jpg', 'manual/view3d.jpg', 'manual/fittings.jpg', 'manual/materials.jpg'];
 
 export const offline = (): Plugin => ({
   name: 'duct-worx-offline',
@@ -35,7 +35,7 @@ self.addEventListener('fetch', (e) => {
   if (req.method !== 'GET' || !req.url.startsWith(self.registration.scope)) return;
   const kept = (url) => caches.open(CACHE).then((c) => c.match(url, { ignoreVary: true }));
   e.respondWith(req.mode === 'navigate'
-    ? fetch(req).catch(() => kept(at('index.html')))
+    ? fetch(req).catch(() => kept(req.url).then((hit) => hit || kept(at('index.html'))))
     : kept(req.url).then((hit) => hit || fetch(req)));
 });
 `;

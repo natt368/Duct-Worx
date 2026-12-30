@@ -1,6 +1,6 @@
 /* The 2D drawing. Coordinates are feet; `view` says which part of the building is on screen. */
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { calc, ductEnds, faceOf, key, type Calc, type XY } from '../core/calc';
+import { blows, calc, ductEnds, faceOf, key, type Calc, type XY } from '../core/calc';
 import { DEFAULT_CFM, addDucts, connect, dragEnd, exactEnd, inBuilding, itemAt, move, onWall, quant, resizeRoom, route, snapPoint, straighten, type Ref } from '../core/edit';
 import { feet, parseFeet, whole } from '../core/format';
 import { newId, type Duct, type Project } from '../core/types';
@@ -403,6 +403,8 @@ const Drawing = memo(function Drawing({ project: P, c, k, sel }: { project: Proj
         const face = o.type === 'out' ? faceOf(o) : null;
         const w = face ? Math.max(face.w, 6 / k) : z, d = face ? Math.max(face.d, 6 / k) : z, edge = h ? 'var(--ink)' : col, thick = (h ? 4 : 2) / k;
         const reachW = Math.max(w, 12 / k), reachD = Math.max(d, 12 / k);
+        /* the unit's arrow is inside its square; a fan's points away from it */
+        const go = o.type === 'out' ? null : blows(P, o), turn = go ? (Math.atan2(go.y, go.x) * 180) / Math.PI : 0;
         return (
           <g key={o.id} data-k="item" data-id={o.id}>
             <rect x={o.x - reachW / 2 - 6 / k} y={o.y - reachD / 2 - 6 / k} width={reachW + 12 / k} height={reachD + 12 / k} fill="transparent" />
@@ -419,6 +421,9 @@ const Drawing = memo(function Drawing({ project: P, c, k, sel }: { project: Proj
             ) : o.type === 'fan' ? (
               <>
                 <circle cx={o.x} cy={o.y} r={z / 2} fill="var(--sheet)" stroke={col} strokeWidth={(h ? 4 : 2) / k} />
+                {(go!.x || go!.y) ? (
+                  <path data-testid="flow" d={`M${o.x + z * 0.6} ${o.y}h${z * 0.8}m${-z * 0.3} ${-z * 0.3}l${z * 0.3} ${z * 0.3}l${-z * 0.3} ${z * 0.3}`} fill="none" stroke={col} strokeWidth={2.5 / k} transform={`rotate(${turn} ${o.x} ${o.y})`} />
+                ) : <circle data-testid="flow" cx={o.x} cy={o.y} r={z * 0.7} fill="none" stroke={col} strokeWidth={lw} strokeDasharray={`${4 / k}`} />}
                 {[0, 120, 240].map((a) => <path key={a} d={`M${o.x} ${o.y}q${q} ${-q * 0.2} ${q * 0.5} ${-q}q${-q * 0.7} 0 ${-q * 0.5} ${q}`} fill={col} transform={`rotate(${a} ${o.x} ${o.y})`} />)}
               </>
             ) : (
@@ -426,7 +431,7 @@ const Drawing = memo(function Drawing({ project: P, c, k, sel }: { project: Proj
                 <rect x={o.x - z / 2} y={o.y - z / 2} width={z} height={z} fill={o.type === 'unit' ? 'var(--duct)' : 'var(--sheet)'} stroke={h ? 'var(--ink)' : col} strokeWidth={(h ? 4 : 2) / k} />
                 {o.type === 'out'
                   ? <path d={`M${o.x - z / 2} ${o.y - z / 2}l${z} ${z}m0 ${-z}l${-z} ${z}`} stroke={col} strokeWidth={lw} />
-                  : <path d={`M${o.x - z * 0.25} ${o.y}h${z * 0.45}m${-z * 0.18} ${-z * 0.18}l${z * 0.18} ${z * 0.18}l${-z * 0.18} ${z * 0.18}`} fill="none" stroke="var(--on)" strokeWidth={2.5 / k} />}
+                  : <path data-testid="flow" transform={`rotate(${turn} ${o.x} ${o.y})`} d={`M${o.x - z * 0.25} ${o.y}h${z * 0.45}m${-z * 0.18} ${-z * 0.18}l${z * 0.18} ${z * 0.18}l${-z * 0.18} ${z * 0.18}`} fill="none" stroke="var(--on)" strokeWidth={2.5 / k} />}
               </>
             )}
           </g>
@@ -442,10 +447,12 @@ const Drawing = memo(function Drawing({ project: P, c, k, sel }: { project: Proj
       })}
       {P.items.map((o) => {
         const z = (o.type === 'out' ? faceOf(o)?.d : undefined) ?? Math.max(o.type === 'unit' ? 5 : 2, (o.type === 'unit' ? 34 : 18) / k);
+        /* keep the words clear of a fan's arrow */
+        const way = o.type === 'fan' ? blows(P, o).y : 0, under = way > 0 ? z * 0.95 : 0, over = way < 0 ? z * 0.95 : 0;
         return (
           <g key={o.id}>
-            {(k >= 6 || o.type !== 'out' || isSel('item', o.id)) && <Label x={o.x} y={o.y + z / 2 + fs * 1.25} fs={fs} k={k}>{whole(o.cfm) + ' CFM'}</Label>}
-            {o.name && <Label x={o.x} y={o.y - z / 2 - fs * 0.5} fs={fs} k={k}>{o.name}</Label>}
+            {(k >= 6 || o.type !== 'out' || isSel('item', o.id)) && <Label x={o.x} y={o.y + z / 2 + under + fs * 1.25} fs={fs} k={k}>{whole(o.cfm) + ' CFM'}</Label>}
+            {o.name && <Label x={o.x} y={o.y - z / 2 - over - fs * 0.5} fs={fs} k={k}>{o.name}</Label>}
           </g>
         );
       })}
