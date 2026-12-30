@@ -1,7 +1,7 @@
 /* The 2D drawing. Coordinates are feet; `view` says which part of the building is on screen. */
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { blows, calc, ductEnds, faceOf, key, type Calc, type XY, nearestOn } from '../core/calc';
-import { DEFAULT_CFM, addDucts, anywhere, extent, connect, dragEnd, exactEnd, inBuilding, itemAt, move, onWall, quant, resizeRoom, newRun, snapPoint, straighten, type Ref } from '../core/edit';
+import { DEFAULT_CFM, addDucts, anywhere, extent, connect, dragEnd, exactEnd, inBuilding, itemAt, move, onWall, quant, resizeRoom, newRun, resizeBuilding, snapPoint, snapValue, straighten, type Ref } from '../core/edit';
 import { feet, parseFeet, whole } from '../core/format';
 import { newId, type Duct, type Project } from '../core/types';
 import { looking, useStore, type Selection } from '../state/store';
@@ -19,11 +19,12 @@ type Drag =
   | { t: 'move'; ref: Ref; at: XY; from: Project; moved: boolean }
   | { t: 'end'; id: string; end: 0 | 1; from: Project }
   | { t: 'corner'; id: string; corner: number; from: Project }
+  | { t: 'walls'; side: string; sx: number; sy: number; view: View; from: Project; moved: boolean }
   | { t: 'draw'; sx: number; sy: number; second: boolean }
   | { t: 'pinch' };
 
 const HINT: Record<string, string> = {
-  select: 'Tap anything to change it. Drag to move it. Drag empty space to pan.',
+  select: 'Tap anything to change it. Drag to move it. Drag a black wall or square to size the building. Drag empty space to pan.',
   duct: 'Drag from the unit or an existing duct to where the air should go, or tap the start, then the end. Type a length and press Enter for an exact run.',
   room: 'Drag a box to mark a room, or tap one corner and type a size such as 24x20.',
   connect: 'Tap the first duct, then the one to join it to.',
@@ -176,7 +177,7 @@ export function Plan() {
     pointers.current.set(e.pointerId, q);
     (document.activeElement as HTMLElement | null)?.blur?.();
     box.current?.closest<HTMLElement>('.plan')?.focus({ preventScroll: true });
-    if (pointers.current.size === 2) { if (drag.current?.t === 'move' || drag.current?.t === 'end') useStore.getState().cancel(); drag.current = { t: 'pinch' }; cancelDraw(); return; }
+    if (pointers.current.size === 2) { if (drag.current?.t === 'move' || drag.current?.t === 'end' || drag.current?.t === 'walls') useStore.getState().cancel(); drag.current = { t: 'pinch' }; cancelDraw(); return; }
     if (e.button === 1) { drag.current = { t: 'pan', sx: q.x, sy: q.y, view: v }; return; }
     if (e.button) return;
     const st = useStore.getState();
@@ -227,7 +228,12 @@ export function Plan() {
     if (end != null && sel?.kind === 'duct') { drag.current = { t: 'end', id: sel.id, end: +end as 0 | 1, from: project }; return; }
     const corner = t.getAttribute('data-c');
     if (corner != null && sel?.kind === 'room') { drag.current = { t: 'corner', id: sel.id, corner: +corner, from: project }; return; }
-    const hit = t.closest('[data-k]');
+    /* the black outline of the building: a square resizes it, the line itself slides it over the picture */
+    const side = t.getAttribute('data-b');
+    /* a door, duct or machine lying on the wall line is still picked first */
+    const under = side === 'move' ? document.elementsFromPoint(e.clientX, e.clientY).map((x) => x.closest('[data-k]')).find(Boolean) : undefined;
+    if (side && !under) { useStore.setState({ sel: null }); drag.current = { t: 'walls', side, sx: q.x, sy: q.y, view: { x: v.x, y: v.y, k: v.k }, from: project, moved: false }; return; }
+    const hit = under ?? t.closest('[data-k]');
     if (!hit) { useStore.setState({ sel: null }); drag.current = { t: 'pan', sx: q.x, sy: q.y, view: v }; return; }
     const ref = { kind: hit.getAttribute('data-k') as Ref['kind'], id: hit.getAttribute('data-id')! };
     useStore.setState({ sel: ref });
@@ -260,6 +266,18 @@ export function Plan() {
       if (!d.moved && Math.hypot(dx, dy) * k < 4) return;
       d.moved = true;
       st.preview(move(d.from, d.ref, dx, dy, reach));
+    } else if (d.t === 'walls') {
+      const dx = (q.x - d.sx) / d.view.k, dy = (q.y - d.sy) / d.view.k;
+      if (!d.moved && Math.hypot(q.x - d.sx, q.y - d.sy) < 4) return;
+      d.moved = true;
+      const { length: L, width: W } = d.from.settings, all = d.side === 'move';
+      /* walls land on whole inches at the coarsest, so sizes read cleanly */
+      const at = (z: number) => snapValue(z, Math.max(1, d.from.settings.snap));
+      const next = resizeBuilding(d.from, all || d.side.includes('w') ? at(dx) : 0, all || d.side.includes('n') ? at(dy) : 0,
+        all || d.side.includes('e') ? at(L + dx) : L, all || d.side.includes('s') ? at(W + dy) : W);
+      st.preview(next.p);
+      /* the picture and everything drawn stay still on the screen */
+      setView({ k: d.view.k, x: d.view.x - next.left, y: d.view.y - next.top });
     } else if (d.t === 'end') st.preview(dragEnd(d.from, d.id, d.end, w, reach));
     else if (d.t === 'corner') st.preview(resizeRoom(d.from, d.id, d.corner, w, reach));
   };
@@ -270,7 +288,7 @@ export function Plan() {
     if (d?.t === 'pinch') { if (!pointers.current.size) drag.current = null; return; }
     drag.current = null;
     if (!d) return;
-    if ((d.t === 'move' && d.moved) || d.t === 'end' || d.t === 'corner') useStore.getState().commit();
+    if (((d.t === 'move' || d.t === 'walls') && d.moved) || d.t === 'end' || d.t === 'corner') useStore.getState().commit();
     if (d.t === 'draw' && draw) {
       const q = screen(e);
       if (d.second || Math.hypot(q.x - d.sx, q.y - d.sy) > 8) {
@@ -312,6 +330,15 @@ export function Plan() {
         onPointerCancel={() => { pointers.current.clear(); drag.current = null; cancelDraw(); useStore.getState().cancel(); }}
       >
         {view && <Drawing project={project} c={c} k={k} sel={tool === 'connect' && first ? picked : sel} />}
+        {tool === 'select' && (
+          <g data-testid="walls">
+            <rect data-b="move" x={0} y={0} width={s.length} height={s.width} fill="none" stroke="transparent" strokeWidth={14 / k} pointerEvents="stroke" style={{ cursor: 'move' }} />
+            {([['nw', 0, 0], ['n', 0.5, 0], ['ne', 1, 0], ['e', 1, 0.5], ['se', 1, 1], ['s', 0.5, 1], ['sw', 0, 1], ['w', 0, 0.5]] as const).map(([side, fx, fy]) => (
+              <rect key={side} data-b={side} data-testid={'wall-' + side} x={s.length * fx - 6 / k} y={s.width * fy - 6 / k} width={12 / k} height={12 / k} fill="var(--sheet)" stroke="var(--ink)" strokeWidth={2 / k} style={{ cursor: `${side}-resize` }} />
+            ))}
+            <Label x={s.length / 2} y={-12 / k} fs={fs} k={k}>{feet(s.length) + ' × ' + feet(s.width)}</Label>
+          </g>
+        )}
         {draw && <Ghost project={project} draw={draw} k={k} fs={fs} />}
         {hover && !(draw && !draw.done) && (
           <g pointerEvents="none" data-testid="snap">

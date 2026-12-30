@@ -653,3 +653,14 @@ test('dust collection: its own page, machines with ports, a Y branch and blast g
   await page.getByRole('link', { name: 'Makeup air system' }).click();
   await expect(page.getByText('Nothing yet.')).toBeVisible();
 });
+
+test('drags the building outline bigger', async ({ page }) => {
+  await newProject(page, 'Walls');
+  await tool(page, 'Select');
+  const b = (await page.getByTestId('wall-e').boundingBox())!;
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 60, b.y + b.height / 2, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.getByTestId('walls')).not.toContainText("94' ×");
+});
