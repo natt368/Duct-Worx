@@ -18,14 +18,14 @@ import { Solid3D } from './Solid3D';
 import { useDismiss } from './useDismiss';
 
 const TOOLS: [Exclude<Tool, 'scale'>, string, string?][] = [
-  ['select', 'Select', 'V'], ['room', 'Room', 'R'], ['opening', 'Wall opening'], ['duct', 'Duct', 'D'], ['connect', 'Connect', 'C'],
+  ['select', 'Select', 'V'], ['room', 'Room', 'R'], ['opening', 'Door / window'], ['duct', 'Duct', 'D'], ['connect', 'Connect', 'C'],
   ['out', 'Outlet', 'O'], ['unit', 'Makeup unit'], ['fan', 'Exhaust fan'], ['measure', 'Measure', 'M'],
 ];
 
 const DUST_LABEL: Partial<Record<Tool, string>> = { out: 'Machine', unit: 'Collector' };
 
-/* drawing is done in 2D, so picking a drawing tool in 3D goes there */
-const pickTool = (tool: Tool) => useStore.setState(tool === 'select' ? { tool } : { tool, mode: '2d', sel: null });
+/* everything is drawn in 2D or 3D; only measuring needs the flat plan */
+const pickTool = (tool: Tool) => useStore.setState({ tool, ...(tool !== 'select' && { sel: null }), ...(tool === 'measure' && { mode: '2d' as const }) });
 
 export function Workspace({ view }: { view: string }) {
   const project = useStore((s) => s.project)!;
@@ -72,7 +72,7 @@ export function Workspace({ view }: { view: string }) {
       /* Tab switches 2D and 3D only while the drawing itself has focus, so it still moves between controls */
       if (k === 'tab' && !e.shiftKey && (e.target as HTMLElement).closest('.plan')?.matches(':focus')) {
         e.preventDefault();
-        useStore.setState((s) => ({ mode: s.mode === '2d' ? '3d' : '2d', tool: 'select' }));
+        useStore.setState((s) => ({ mode: s.mode === '2d' ? '3d' : '2d' }));
         return;
       }
       const onDrawing = (e.target as HTMLElement).classList.contains('plan');
@@ -150,7 +150,7 @@ export function Workspace({ view }: { view: string }) {
             <span className="seg" role="group" aria-label="Plan in 2D or 3D">
               {(['2d', '3d'] as const).map((m) => (
                 <button key={m} aria-pressed={plan && mode === m} title={`See the plan in ${m.toUpperCase()} (Tab, while the drawing has focus)`}
-                  onClick={() => { useStore.setState({ mode: m, tool: 'select' }); if (!plan) location.hash = `#/p/${project.id}`; }}>{m.toUpperCase()}</button>
+                  onClick={() => { useStore.setState({ mode: m }); if (!plan) location.hash = `#/p/${project.id}`; }}>{m.toUpperCase()}</button>
               ))}
             </span>
             {document.fullscreenEnabled && (
@@ -186,7 +186,7 @@ export function Workspace({ view }: { view: string }) {
           <>
             <div className={'tools' + (mode === '3d' ? ' in3d' : '')} role="toolbar" aria-label="Drawing tools" aria-orientation="vertical">
               {TOOLS.filter(([t]) => !(dust && t === 'fan')).map(([t, name, k]) => { const label = (dust && DUST_LABEL[t]) || name; return (
-                <button key={t} aria-pressed={tool === t} title={(k ? `${label} (${k})` : label) + (mode === '3d' && t !== 'select' ? '. Goes to 2D to draw.' : '')} onClick={() => pickTool(t)}>
+                <button key={t} aria-pressed={tool === t} title={(k ? `${label} (${k})` : label) + (mode === '3d' && t === 'measure' ? '. Goes to 2D to measure.' : '')} onClick={() => pickTool(t)}>
                   <Icon name={t} />{label}
                 </button>
               ); })}

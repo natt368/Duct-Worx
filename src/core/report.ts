@@ -1,4 +1,4 @@
-import { calc, key, type Calc } from './calc';
+import { calc, key, type Calc , heading } from './calc';
 import { TY, make, type Fitting } from './fittings';
 import { whole } from './format';
 import { heatBtuh, parseSize } from './sizing';
@@ -86,9 +86,17 @@ function overlap(a: Calc['E'][number], b: Calc['E'][number]): boolean {
 export function clashes(c: Calc): [string, string][] {
   const out: [string, string][] = [];
   const joints = c.E.map((e) => [key(e.a), key(e.b)]);
+  /* the unit's two connections meet at its centre on the plan: only one lying along the other is wrong there */
+  const atUnit = (k: string) => c.N[k]?.root;
+  const along = (e: Calc['E'][number], k: string) => (key(e.a) === k ? heading(e.a, e.b) : heading(e.b, e.a));
   for (let i = 0; i < c.E.length; i++)
     for (let j = i + 1; j < c.E.length; j++) {
-      if (joints[i].some((k) => joints[j].includes(k))) continue;
+      const shared = joints[i].find((k) => joints[j].includes(k));
+      if (shared) {
+        if (!!c.E[i].second === !!c.E[j].second) continue;
+        const u = along(c.E[i], shared), v = along(c.E[j], shared);
+        if (atUnit(shared) && u.x * v.x + u.y * v.y < 0.9) continue;
+      }
       if (overlap(c.E[i], c.E[j])) out.push([c.E[i].duct, c.E[j].duct]);
     }
   return out;
@@ -140,7 +148,7 @@ export function summarize(p: Project, c: Calc): Summary {
   else if (!exhaust) say('Add your exhaust fans to compare makeup air with exhaust.');
   else if (delivered < exhaust) say(`Makeup is ${whole(exhaust - delivered)} CFM short of exhaust, so the building will pull in outside air through doors and cracks.`, items(p.items.filter((i) => i.type === 'fan')));
   const idle = c.E.filter((e) => !e.used || !e.q);
-  if (idle.length) say('Dashed ducts carry no air. Connect them, add an outlet, or delete them.', ducts(idle));
+  if (idle.length) say('Dashed ducts carry no air. Connect them, add an outlet, or delete them. Their parts are in the materials list but are not final: connect them before ordering or cutting.', ducts(idle));
   const fast = c.E.filter((e) => e.v > s.maxVelocity * 1.02);
   if (fast.length) say(`${fast.length} section${many(fast.length, ' runs', 's run')} faster than ${whole(s.maxVelocity)} ft/min, up to ${whole(Math.max(...fast.map((e) => e.v)))}. Use a bigger size.`, ducts(fast));
   const tight = c.E.filter((e) => e.tight);

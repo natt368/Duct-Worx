@@ -4,7 +4,7 @@ import { remove, splitAir } from '../core/edit';
 import { whole } from '../core/format';
 import { roomAir } from '../core/report';
 import { parseSize } from '../core/sizing';
-import { ITEM_NAME, MACHINES, itemName, ROOM_USES, type Duct, type Item, type Opening, type Project, type Room } from '../core/types';
+import { ITEM_NAME, MACHINES, OPENINGS, itemName, openingRise, ROOM_USES, type Duct, type Item, type Opening, type Project, type Room } from '../core/types';
 import { useStore, type Selection } from '../state/store';
 import { Field } from './Field';
 import { Icon } from './Icon';
@@ -12,6 +12,15 @@ import { JobSettings, SHAPES } from './Settings';
 
 type ListKey = 'rooms' | 'ducts' | 'items' | 'openings';
 import { sideNames } from './DrawSide';
+type Side = 'top' | 'bottom' | 'left' | 'right';
+const wallOf = (p: Project, o: Opening): Side => (o.vertical ? (o.x > p.settings.length / 2 ? 'right' : 'left') : o.y > p.settings.width / 2 ? 'bottom' : 'top');
+/* distance from the wall's corner to the near edge of the opening */
+const fromCorner = (o: Opening) => Math.round(((o.vertical ? o.y : o.x) - o.width / 2) * 100) / 100;
+function onSide(p: Project, o: Opening, side: Side, from: number): Partial<Opening> {
+  const { length: L, width: W } = p.settings, vertical = side === 'left' || side === 'right';
+  const along = Math.min(Math.max(o.width / 2, from + o.width / 2), (vertical ? W : L) - o.width / 2);
+  return vertical ? { vertical, x: side === 'right' ? L : 0, y: along } : { vertical, x: along, y: side === 'bottom' ? W : 0 };
+}
 const sizeCheck = (v: string) => (!v || parseSize(v) ? null : 'Type a size like 14 or 20x12');
 
 function Panel({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
@@ -29,7 +38,7 @@ export function selectedName(project: Project, sel: Selection): string | null {
   if (sel.kind === 'fitting') return sel.id in calc(project).F ? 'fitting' : null;
   if (sel.kind === 'item') { const i = project.items.find((x) => x.id === sel.id); return i ? itemName(project.settings, i.type).toLowerCase() : null; }
   if (sel.kind === 'room') return project.rooms.some((x) => x.id === sel.id) ? 'room' : null;
-  if (sel.kind === 'opening') return project.openings.some((x) => x.id === sel.id) ? 'wall opening' : null;
+  if (sel.kind === 'opening') { const o = project.openings.find((x) => x.id === sel.id); return o ? (o.kind ? OPENINGS[o.kind].label.toLowerCase() : 'wall opening') : null; }
   return project.ducts.some((x) => x.id === sel.id) ? 'duct' : null;
 }
 
@@ -180,9 +189,24 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
   if (sel?.kind === 'opening') {
     const o = project.openings.find((x) => x.id === sel.id);
     if (o) return (
-      <Panel key={o.id} onClose={onClose} title="Wall opening">
-        {str<Opening>('openings', o, 'name', 'Name', 'Overhead door, window…')}
+      <Panel key={o.id} onClose={onClose} title={o.kind ? OPENINGS[o.kind].label : 'Wall opening'}>
+        <label className="field">Type
+          <select value={o.kind ?? ''} onChange={(e) => { const kind = (e.target.value || undefined) as Opening['kind']; commit(patch<Opening>('openings', o.id, { kind, height: undefined, sill: undefined, ...(kind && { width: OPENINGS[kind].width }) })); }}>
+            <option value="">Plain opening</option>
+            {Object.entries(OPENINGS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
+          </select>
+        </label>
         {num<Opening>('openings', o, 'width', 'Width, ft', 0.5)}
+        {optional<Opening>('openings', o, 'height', 'Height, ft', String(openingRise(o).height))}
+        {optional<Opening>('openings', o, 'sill', 'Bottom above floor, ft', String(openingRise(o).sill))}
+        <label className="field">Wall
+          <select value={wallOf(project, o)} onChange={(e) => commit(patch<Opening>('openings', o.id, onSide(project, o, e.target.value as Side, fromCorner(o))))}>
+            <option value="top">Top of the plan</option><option value="bottom">Bottom of the plan</option><option value="left">Left of the plan</option><option value="right">Right of the plan</option>
+          </select>
+        </label>
+        <Field label={`Distance from the ${o.vertical ? 'top' : 'left'} corner, ft`} value={fromCorner(o)} check={(v) => (v.trim() !== '' && isFinite(+v) && +v >= 0 ? null : 'A number, 0 or more')}
+          onPreview={(v) => preview(patch<Opening>('openings', o.id, onSide(project, o, wallOf(project, o), +v)))} onCommit={(v) => commit(patch<Opening>('openings', o.id, onSide(project, o, wallOf(project, o), +v)))} />
+        {str<Opening>('openings', o, 'name', 'Name', 'Optional')}
         {delButton}
       </Panel>
     );

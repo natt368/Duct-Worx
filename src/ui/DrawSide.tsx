@@ -1,4 +1,5 @@
 /* Which connection on the unit a new run joins: the same choice in 2D and 3D. */
+import { parseFeet } from '../core/format';
 import { useStore } from '../state/store';
 
 export const sideNames = (dust: boolean): [string, string] => (dust ? ['Inlet', 'Outlet'] : ['Supply', 'Intake']);
@@ -15,6 +16,6 @@ export function DrawSide() {
 }
 
 export const drawHeight = (): number | undefined => {
-  const v = parseFloat(useStore.getState().drawZ);
+  const v = parseFeet(useStore.getState().drawZ) ?? 0;
   return v > 0 && v <= 60 ? v : undefined;
 };

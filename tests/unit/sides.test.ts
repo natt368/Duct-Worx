@@ -85,3 +85,39 @@ describe('duct outside the walls', () => {
     expect(Math.min(...moved.ducts.map((d) => d.y1))).toBeLessThan(0);
   });
 });
+
+describe('mistakes found on review', () => {
+  it('never counts an unconnected outlet as fed', () => {
+    const p = exampleDustShop();
+    p.ducts = p.ducts.map((d, i) => (i === 0 ? { ...d, x1: 10 } : d));
+    const c = calc(p);
+    expect(summarize(p, c).problems.map((x) => x.text).join()).toMatch(/not connected/);
+    expect(summarize(p, c).delivered).toBe(0);
+  });
+  it('gives each collector’s outlet its own size and air', () => {
+    const p = exampleDustShop();
+    p.ducts = [];
+    p.items = [
+      { id: 'a', type: 'unit', x: 10, y: 10, cfm: 4000, name: '', out: '12' },
+      { id: 'b', type: 'unit', x: 30, y: 10, cfm: 1000, name: '', out: '6' },
+    ];
+    p.ducts = [
+      { id: 'x', x1: 10, y1: 10, x2: 10, y2: 0, second: true },
+      { id: 'y', x1: 30, y1: 10, x2: 30, y2: 0, second: true },
+      { id: 'stray', x1: 20, y1: 20, x2: 26, y2: 20, second: true },
+    ];
+    const got = calc(p).E.filter((e) => e.second && e.used).map((e) => [e.duct, e.s.t, e.q]);
+    expect(got).toEqual([['x', '12"', 4000], ['y', '6"', 1000]]);
+  });
+  it('joins a run drawn on the other side to the connection picked', () => {
+    let p = exampleDustShop();
+    p = addDucts(p, [{ x1: 4, y1: 20, x2: 16, y2: 20 }]);
+    p = addDucts(p, newRun(p, { x: 4, y: 8 }, { x: 4, y: 20 }), { second: true });
+    expect(p.ducts.filter((d) => d.second)).toHaveLength(2);
+    expect(calc(p).E.filter((e) => e.second).every((e) => e.used)).toBe(true);
+  });
+  it('warns when the outlet duct lies along the inlet duct', () => {
+    const p = addDucts(exampleDustShop(), [{ x1: 4, y1: 8, x2: 10, y2: 8 }], { second: true });
+    expect(summarize(p, calc(p)).problems.length).toBeGreaterThan(0);
+  });
+});

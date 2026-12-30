@@ -126,16 +126,28 @@ export function calc(p: Project): Calc {
   const second = p.ducts.filter((d) => d.second);
   if (!second.length || !second.some((d) => ductEnds(d).some(atUnit))) return one(p, false);
   const a = one({ ...p, ducts: p.ducts.filter((d) => !d.second) }, false);
-  const fed = units.filter((u) => second.some((d) => ductEnds(d).some((z) => key(z) === key(u))));
-  const open: XY[] = second.flatMap(ductEnds).filter((z) => !atUnit(z) && second.filter((d) => onDuct(z, d)).length === 1);
-  const air = fed.reduce((s, u) => s + u.cfm, 0) / (open.length || 1);
+  const touch = (x: Duct, y: Duct) => ductEnds(x).some((z) => onDuct(z, y)) || ductEnds(y).some((z) => onDuct(z, x));
+  const fed: Item[] = [], open: { z: XY; cfm: number }[] = [], size: Record<string, string | undefined> = {}, done = new Set<Duct>();
+  for (const first of second) {
+    if (done.has(first)) continue;
+    const run = [first];
+    done.add(first);
+    for (const d of run) for (const o of second) if (!done.has(o) && touch(d, o)) { done.add(o); run.push(o); }
+    const here = units.filter((u) => run.some((d) => ductEnds(d).some((z) => key(z) === key(u))));
+    if (!here.length) continue;
+    const ends = run.flatMap(ductEnds).filter((z) => !atUnit(z) && run.filter((d) => onDuct(z, d)).length === 1);
+    const air = here.reduce((s, u) => s + u.cfm, 0) / (ends.length || 1), out = here.find((u) => u.out && parseSize(u.out))?.out;
+    fed.push(...here.filter((u) => !fed.includes(u)));
+    open.push(...ends.map((z) => ({ z, cfm: air })));
+    for (const d of run) size[d.id] = out;
+  }
   const b = one({
     ...p,
     settings: { ...p.settings, running: 1e6 },
-    ducts: second.map((d) => ({ ...d, size: d.size ?? fed.find((u) => u.out && parseSize(u.out))?.out })),
+    ducts: second.map((d) => ({ ...d, size: d.size ?? size[d.id] })),
     items: [
       ...fed.map((u) => ({ ...u, open: u.out })),
-      ...open.map((z, i) => ({ id: 'open' + i, type: 'out' as const, x: z.x, y: z.y, cfm: air, name: '' })),
+      ...open.map((o, i) => ({ id: 'open' + i, type: 'out' as const, x: o.z.x, y: o.z.y, cfm: o.cfm, name: '' })),
     ],
   }, true);
   b.E.forEach((e) => (e.second = true));
@@ -204,7 +216,7 @@ function one(p: Project, second: boolean): Calc {
       const [n, came] = stack.pop()!, on = n.es.filter((e) => e !== came);
       if (came && on.length > 1) {
         const from = heading(other(came, n), n), turns = on.map((e) => angleBetween(from, heading(n, other(e, n)))).sort((a, b) => a - b);
-        cost += turns.slice(1).reduce((a, t) => a + t, 0);
+        cost += turns.reduce((a, t) => a + t, 0);
       }
       for (const e of on) { const m = other(e, n); if (!seen.has(m)) { seen.add(m); stack.push([m, e]); } }
     }
@@ -214,8 +226,11 @@ function one(p: Project, second: boolean): Calc {
     if (n.hit || !n.es.length) continue;
     const island = new Set([n]);
     for (const m of island) for (const e of m.es) island.add(other(e, m));
-    const ends = [...island].filter((m) => m.es.length === 1);
-    const root = (ends.length ? ends : [n]).map((m) => [harsh(m), m] as const).sort((a, b) => a[0] - b[0])[0][1];
+    /* never from a machine or outlet if it can be helped, then from the end nearest a unit */
+    const ends = [...island].filter((m) => m.es.length === 1), free = ends.filter((m) => !m.out);
+    const from = free.length ? free : [...island].filter((m) => !m.out);
+    const reach = (m: Node) => Math.min(...p.items.filter((i) => i.type === 'unit').map((u) => Math.hypot(u.x - m.x, u.y - m.y)), 1e6);
+    const root = (from.length ? from : [n]).map((m) => [reach(m), harsh(m), m] as const).sort((a, b) => a[1] - b[1] || a[0] - b[0])[0][2];
     root.hit = 1; root.loose = 1;
     Q.push(root);
     walk(Q.length - 1);
@@ -494,5 +509,7 @@ function one(p: Project, second: boolean): Calc {
     shapes.push({ f, p: [...arc(mid + w), ...arc(Math.max(0, mid - w), 1)] });
     bends.push({ n: { x: n.x, y: n.y }, inDir: u, outDir: v, r: r1, s: e.s, z: e.z, f, duct: e.duct });
   }
+  /* only what is joined to a unit counts as connected */
+  for (const n of Object.values(N)) if (n.loose) delete n.hit;
   return { E, N, counts, F, shapes, loop, worst, risers, bends, stubs, wyes, extra, plainTees, skewed, kinks };
 }
