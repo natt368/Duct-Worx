@@ -501,3 +501,22 @@ test('guards: no hidden double outlet, no unsaveable size, typed length read bac
   await page.getByRole('button', { name: 'Remove from list' }).click();
   await expect(page.getByRole('link', { name: 'Guards' })).toBeVisible();
 });
+
+test('connect: tap two ducts that are apart and the run between them is drawn', async ({ page }) => {
+  await newProject(page, 'Connect');
+  await tool(page, 'Makeup unit');
+  await click(page, 10, 20);
+  for (const [a, b] of [[[10, 20], [30, 20]], [[40, 30], [60, 30]]]) {
+    await tool(page, 'Duct');
+    await click(page, a[0], a[1]);
+    await click(page, b[0], b[1]);
+  }
+  await tool(page, 'Connect');
+  await click(page, 20, 20);
+  await expect(page.getByText('Now tap the duct to join it to.')).toBeVisible();
+  await click(page, 50, 30);
+  await expect(page.getByText(/^Connected\./)).toBeVisible();
+  await click(page, 20, 20);
+  await click(page, 50, 30);
+  await expect(page.getByText('Those two are already connected.')).toBeVisible();
+});

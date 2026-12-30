@@ -18,7 +18,7 @@ import { Solid3D } from './Solid3D';
 import { useDismiss } from './useDismiss';
 
 const TOOLS: [Exclude<Tool, 'scale'>, string, string?][] = [
-  ['select', 'Select', 'V'], ['room', 'Room', 'R'], ['opening', 'Wall opening'], ['duct', 'Duct', 'D'],
+  ['select', 'Select', 'V'], ['room', 'Room', 'R'], ['opening', 'Wall opening'], ['duct', 'Duct', 'D'], ['connect', 'Connect', 'C'],
   ['out', 'Outlet', 'O'], ['unit', 'Makeup unit'], ['fan', 'Exhaust fan'], ['measure', 'Measure', 'M'],
 ];
 

@@ -9,6 +9,7 @@ export function Help() {
       <ol>
         <li>Place the makeup air unit.</li>
         <li>Choose Duct and drag from the unit to where the air should go. Type a length and press Enter for an exact run.</li>
+        <li>To join two ducts that are apart, choose Connect, tap the first and then the second. The run between them is drawn for you.</li>
         <li>Things snap to the grid. Pick how fine with Snap, at the bottom of the drawing; zoom in to see the finer lines.</li>
         <li>Add outlets and exhaust fans. Sizes, airflow and fittings work themselves out.</li>
         <li>Set heights: the usual duct height is under Settings. A single duct, outlet or fan can have its own, and drops and risers are added for you.</li>
@@ -19,7 +20,7 @@ export function Help() {
       </ol>
       <h3>Keys</h3>
       <table className="keys"><tbody>
-        {[['V', 'Select'], ['R', 'Room'], ['D', 'Duct'], ['O', 'Outlet'], ['M', 'Measure'], ['Tab', 'Switch 2D and 3D, while the drawing has focus'], ['Arrow keys', 'Move the drawing, while it has focus'], ['. and ,', 'Select the next or previous thing on the plan'], ['Shift+arrows', 'Move the selected thing by one snap step'], ['Enter', 'Type in the selected thing\u2019s settings'], ['Delete', 'Remove what is selected'], ['Esc', 'Stop drawing or clear the selection; press again to leave the drawing'], ['Ctrl+S', 'Save'], ['Ctrl+Z', 'Undo'], ['Ctrl+Y', 'Redo']].map(([k, t]) => <tr key={k}><td><kbd>{k}</kbd></td><td>{t}</td></tr>)}
+        {[['V', 'Select'], ['R', 'Room'], ['D', 'Duct'], ['C', 'Connect'], ['O', 'Outlet'], ['M', 'Measure'], ['Tab', 'Switch 2D and 3D, while the drawing has focus'], ['Arrow keys', 'Move the drawing, while it has focus'], ['. and ,', 'Select the next or previous thing on the plan'], ['Shift+arrows', 'Move the selected thing by one snap step'], ['Enter', 'Type in the selected thing\u2019s settings'], ['Delete', 'Remove what is selected'], ['Esc', 'Stop drawing or clear the selection; press again to leave the drawing'], ['Ctrl+S', 'Save'], ['Ctrl+Z', 'Undo'], ['Ctrl+Y', 'Redo']].map(([k, t]) => <tr key={k}><td><kbd>{k}</kbd></td><td>{t}</td></tr>)}
       </tbody></table>
       <h3>Where your work is kept</h3>
       <p>Every change is kept in this browser straight away. Clearing the browser's data erases that copy, so also connect a folder (Chrome or Edge) or download the project file. Nothing is sent to any server.</p>

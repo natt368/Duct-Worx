@@ -73,6 +73,47 @@ export function route(p: Project, a: XY, b: XY, axis?: 'x' | 'y'): Seg[] {
   return [seg(a, c), seg(c, b)];
 }
 
+/**
+ * Join two ducts with the shortest run between them, with one elbow if it has to turn.
+ * One end of the new run is always an end of one of the two ducts.
+ */
+export function connect(p: Project, firstId: string, secondId: string): { p: Project } | { why: string } {
+  const a = p.ducts.find((d) => d.id === firstId), b = p.ducts.find((d) => d.id === secondId);
+  if (!a || !b || a === b) return { why: 'Tap a different duct to join it to.' };
+  const touch = (x: Duct, y: Duct) => ductEnds(x).some((z) => onDuct(z, y)) || ductEnds(y).some((z) => onDuct(z, x));
+  const joined = new Set([a.id]);
+  for (let n = 0; n !== joined.size; ) {
+    n = joined.size;
+    for (const d of p.ducts) if (p.ducts.some((j) => joined.has(j.id) && touch(j, d))) joined.add(d.id);
+  }
+  if (joined.has(b.id)) return { why: 'Those two are already connected.' };
+
+  /* crossing without a joint: cut the first one there, which makes the joint */
+  const [v, h] = a.x1 === a.x2 ? [a, b] : [b, a];
+  const x = { x: v.x1, y: h.y1 };
+  if ((v.x1 === v.x2) !== (h.x1 === h.x2) && onDuct(x, v) && onDuct(x, h)) {
+    const rest = { ...a, id: newId(), x1: x.x, y1: x.y };
+    return { p: { ...p, ducts: [...p.ducts.map((d) => (d.id === a.id ? { ...d, x2: x.x, y2: x.y } : d)), rest] } };
+  }
+
+  const nearest = (z: XY, d: Duct): XY => ({
+    x: Math.min(Math.max(z.x, Math.min(d.x1, d.x2)), Math.max(d.x1, d.x2)),
+    y: Math.min(Math.max(z.y, Math.min(d.y1, d.y2)), Math.max(d.y1, d.y2)),
+  });
+  const pairs: [XY, XY][] = [
+    ...ductEnds(a).flatMap((z) => ductEnds(b).map((w): [XY, XY] => [z, w])),
+    ...ductEnds(a).map((z): [XY, XY] => [z, nearest(z, b)]),
+    ...ductEnds(b).map((z): [XY, XY] => [nearest(z, a), z]),
+  ];
+  const far = ([z, w]: [XY, XY]) => Math.abs(z.x - w.x) + Math.abs(z.y - w.y);
+  /* ties go to the earlier pair, so end to end wins over making a branch */
+  const [from, to] = pairs.reduce((m, q) => (far(q) < far(m) ? q : m));
+  /* a piece that would only run back along either duct is left out */
+  const segs = route(p, from, to, a.x1 === a.x2 ? 'y' : 'x')
+    .filter((s) => ![a, b].some((d) => onDuct({ x: s.x1, y: s.y1 }, d) && onDuct({ x: s.x2, y: s.y2 }, d)));
+  return { p: addDucts(p, segs) };
+}
+
 /** A run of an exact typed length from `a`, straight toward the pointer. */
 export function exactEnd(a: XY, toward: XY, len: number): XY {
   const dx = toward.x - a.x, dy = toward.y - a.y;
