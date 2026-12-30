@@ -5,6 +5,7 @@ export function Help() {
     <div className="help">
       <h1>Help</h1>
       <p className="notice">{SAFETY} {TEST_PIECE}</p>
+      <p><a className="button" href={import.meta.env.BASE_URL + 'manual.html'} target="_blank" rel="noopener">Open the user manual (with pictures)</a></p>
       <h3>Laying out a job</h3>
       <ol>
         <li>Place the makeup air unit.</li>

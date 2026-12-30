@@ -534,3 +534,18 @@ test('outlet size: typed inches change the outlet drawn on the plan', async ({ p
   await expect(face).toHaveAttribute('width', '8');
   await expect(face).toHaveAttribute('height', '4');
 });
+
+test('manual: opens from Help with every picture, with and without internet', async ({ page, context }) => {
+  await page.goto('./');
+  await expect(page.getByText('Ready to work without internet.')).toBeVisible();
+  await page.reload();
+  const whole = () => page.evaluate(() => Promise.all([...document.images].map((i) => i.decode())).then(() => document.images.length));
+  await page.goto('./#/help');
+  await expect(page.getByRole('link', { name: /user manual/ })).toHaveAttribute('href', /manual\.html$/);
+  for (const offline of [false, true]) {
+    await context.setOffline(offline);
+    await page.goto('./manual.html');
+    await expect(page.getByRole('heading', { name: 'DUCT WORX user manual' })).toBeVisible();
+    expect(await whole()).toBe(6);
+  }
+});

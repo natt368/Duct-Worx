@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DUCT WORX user manual</title>
+<style>
+  body { font: 17px/1.55 system-ui, "Segoe UI", Arial, sans-serif; color: #15181d; background: #fff; max-width: 46rem; margin: 0 auto; padding: 1.5rem 1.2rem 4rem; }
+  h1 { font-size: 2rem; margin: 0 0 .2rem; }
+  h2 { font-size: 1.35rem; margin: 2.4rem 0 .6rem; border-bottom: 3px solid #1f5fbf; padding-bottom: .2rem; break-after: avoid; }
+  h3 { font-size: 1.05rem; margin: 1.3rem 0 .3rem; break-after: avoid; }
+  li { margin: .3rem 0; }
+  img { display: block; width: 100%; height: auto; border: 1px solid #b9c0ca; border-radius: 6px; margin: .8rem 0 .3rem; }
+  figure { margin: 0; break-inside: avoid; }
+  figcaption { font-size: .9rem; color: #4a5261; }
+  table { border-collapse: collapse; width: 100%; margin: .6rem 0; }
+  th, td { border: 1px solid #c5cbd4; padding: .4rem .6rem; text-align: left; vertical-align: top; }
+  th { background: #eef2f8; }
+  tr { break-inside: avoid; }
+  .note { border-left: 5px solid #b8860b; background: #fff7e0; padding: .6rem .9rem; margin: 1rem 0; break-inside: avoid; }
+  .acts { display: flex; gap: .8rem; flex-wrap: wrap; margin: 1rem 0; }
+  .acts a, .acts button { font: inherit; padding: .4rem .9rem; border: 1px solid #1f5fbf; border-radius: 6px; background: #fff; color: #1f5fbf; text-decoration: none; cursor: pointer; }
+  @media print { body { max-width: none; font-size: 11.5pt; padding: 0; } .acts { display: none; } }
+</style>
+</head>
+<body>
+<h1>DUCT WORX user manual</h1>
+<p>Lay out a building, size the duct, and get the sheet metal patterns.</p>
+<p class="acts"><a href="./">Back to DUCT WORX</a><button onclick="print()">Print this manual</button></p>
+<div class="note"><b>Before you build:</b> Sizes are for layout and pricing. A mechanical contractor or engineer must confirm the final design, gas and code requirements. Cut one test piece before a batch.</div>
+
+<h2>The quick version</h2>
+<ol>
+  <li>Make a <b>New project</b> and type the building size.</li>
+  <li>Tap <b>Makeup unit</b>, then tap where the unit goes.</li>
+  <li>Tap <b>Duct</b> and drag from the unit to where the air should go.</li>
+  <li>Tap <b>Outlet</b> and tap where air should come out.</li>
+  <li>Fix anything listed under <b>to check</b>, bottom right.</li>
+  <li>Press <b>Export</b> for drawings, cut files and the material list.</li>
+</ol>
+
+<h2>1. Start a job</h2>
+<figure><img src="manual/start.jpg" alt="The projects page"><figcaption>The first page.</figcaption></figure>
+<ul>
+  <li><b>New project:</b> name, customer (optional), building length, width and wall height, and duct shape. You can change all of it later.</li>
+  <li><b>Open existing project:</b> loads a saved <b>.ductworx</b> file. You can also drop the file on the page.</li>
+  <li><b>Try the example shop:</b> a finished job to practise on.</li>
+</ul>
+
+<h2>2. The plan screen</h2>
+<figure><img src="manual/plan.jpg" alt="The plan screen with the example shop"><figcaption>Tools on the left, the drawing in the middle, settings on the right, totals along the bottom.</figcaption></figure>
+<table>
+  <tr><th>Tool</th><th>What it does</th></tr>
+  <tr><td><b>Select</b></td><td>Tap anything to change it. Drag to move it. Drag empty space to slide the view.</td></tr>
+  <tr><td><b>Room</b></td><td>Drag a box, or tap one corner and type a size such as <b>24x20</b>.</td></tr>
+  <tr><td><b>Wall opening</b></td><td>Tap near an outside wall to add a door or window.</td></tr>
+  <tr><td><b>Duct</b></td><td>Drag from the unit or a duct, or tap the start and then the end.</td></tr>
+  <tr><td><b>Connect</b></td><td>Tap one duct, then another. The run between them is drawn for you.</td></tr>
+  <tr><td><b>Outlet</b></td><td>Tap where air comes out. Near a duct, it snaps on.</td></tr>
+  <tr><td><b>Makeup unit</b></td><td>Tap where the unit goes.</td></tr>
+  <tr><td><b>Exhaust fan</b></td><td>Tap where a fan pulls air out.</td></tr>
+  <tr><td><b>Measure</b></td><td>Drag between two points to see the distance.</td></tr>
+</table>
+<h3>Moving around</h3>
+<p>Zoom with the mouse wheel, two fingers, or the <b>−</b> and <b>+</b> buttons. <b>Fit</b> shows the whole building. <b>Undo</b> and <b>Redo</b> are at the top.</p>
+<h3>Exact lengths and snap</h3>
+<p>While drawing a duct, type a length in feet and press Enter. <b>12.5</b> means 12 ft 6 in. You can also type <b>12' 6</b>. <b>Snap</b>, at the bottom of the drawing, sets how fine things line up.</p>
+
+<h2>3. Change an outlet or unit</h2>
+<figure><img src="manual/outlet.jpg" alt="An outlet selected, with its settings on the right"><figcaption>Tap an outlet and its settings open on the right.</figcaption></figure>
+<ul>
+  <li><b>Airflow, CFM:</b> how much air comes out.</li>
+  <li><b>Outlet size, in:</b> <b>24x12</b> for a rectangle or <b>14</b> for round. The first number runs left to right on the plan. If it differs from the duct, a transition is added to the materials.</li>
+  <li><b>Height above floor:</b> a different height from the duct adds a drop or riser for you.</li>
+  <li><b>Use this size / height for all outlets:</b> copies it to every outlet.</li>
+  <li><b>Split unit air evenly over outlets:</b> found on the makeup unit.</li>
+</ul>
+<h3>Ducts and rooms</h3>
+<p>Tap a duct to force a size, change its shape or set its height. Tap a room to name it, set its ceiling height, and set the air it needs in CFM or air changes per hour.</p>
+
+<h2>4. Look at it in 3D</h2>
+<figure><img src="manual/view3d.jpg" alt="The job in 3D"><figcaption>Press 3D at the top.</figcaption></figure>
+<p>Drag to turn. Right-drag or two fingers to move. Use <b>Corner, Top, Front, Side</b> for set views. The boxes turn walls, rooms, labels and airflow arrows on or off. Tap a part to change it.</p>
+
+<h2>5. Fittings and patterns</h2>
+<figure><img src="manual/fittings.jpg" alt="The Fittings page"><figcaption>The fitting in 3D, its flat pattern, and the key measurements.</figcaption></figure>
+<ul>
+  <li><b>Fittings on the plan</b> are worked out from your drawing. You can change the lengths and radius. <b>Reset to standard</b> puts them back.</li>
+  <li><b>Draw a new fitting</b> for one that is not on the plan, then press <b>Add to job</b>. It is counted in the materials but is not drawn on the plan.</li>
+  <li><b>Cut file (DXF)</b> is for the cutting machine. <b>Shop drawing (PDF)</b> is for the bench.</li>
+  <li>In the pattern: solid line is the cut, thin line is the finished size, dashed lines are bends.</li>
+</ul>
+
+<h2>6. Materials</h2>
+<figure><img src="manual/materials.jpg" alt="The Materials page"><figcaption>Material list, sheet layouts and heating load.</figcaption></figure>
+<p>Shows what to order, the weight, how the fittings lay out on 4 × 8 or 4 × 10 sheets, and the heat needed for the makeup air.</p>
+
+<h2>7. Settings</h2>
+<p>The <b>Settings</b> button at the top holds everything for the job: building size, duct shape and sizing rules, gauge, seam and end allowances, sheet size, bend allowance and temperatures.</p>
+<h3>Trace over a floor plan</h3>
+<ol>
+  <li>Open <b>Settings</b> and press <b>Add a picture or PDF</b>.</li>
+  <li>Press <b>Set scale</b>.</li>
+  <li>Tap two points you know the real distance between, type the distance, and press <b>Apply</b>.</li>
+</ol>
+
+<h2>8. Check the job</h2>
+<p>The button at the bottom right says <b>No problems</b> or <b>to check</b>. Press it, then press a line to jump to that spot.</p>
+<table>
+  <tr><th>You see</th><th>What to do</th></tr>
+  <tr><td>Red outlet</td><td>It is not connected to the unit. Use <b>Connect</b> or drag the duct to it.</td></tr>
+  <tr><td>Dashed duct</td><td>It carries no air. Connect it, add an outlet, or delete it.</td></tr>
+  <tr><td>Too short for the fittings</td><td>Lengthen the run, or shorten the fitting.</td></tr>
+  <tr><td>Height change too small for the elbows</td><td>Make the drop bigger, or remove it.</td></tr>
+  <tr><td>Outlets and unit do not add up</td><td>Change the CFM, or use <b>Split unit air evenly</b>.</td></tr>
+  <tr><td>Air moving too fast</td><td>Use a bigger duct size.</td></tr>
+</table>
+
+<h2>9. Save and export</h2>
+<ul>
+  <li>Every change is kept in this browser on its own. Clearing the browser's data erases that copy.</li>
+  <li>In Chrome or Edge, press <b>Connect a folder</b> on the first page to save real files. The last 10 versions are kept; go back with <b>Settings</b>, then <b>See backups</b>.</li>
+  <li><b>Export</b> gives you: the project file, job drawings (PDF), all fitting patterns (DXF), sheet layouts (DXF) and the material list (CSV).</li>
+</ul>
+
+<h2>10. Without internet</h2>
+<p>After one visit, DUCT WORX opens with no internet. To give it its own icon, press <b>Install DUCT WORX</b> on the first page, or use your browser's <b>Install</b> or <b>Add to Home screen</b>. New versions arrive when you reload with internet.</p>
+
+<h2>Before you cut metal</h2>
+<ul>
+  <li>The bottom right says <b>No problems</b>, or you know why each item is there.</li>
+  <li>Gauge, seam and end allowance are what your shop uses.</li>
+  <li>Sizes and heights match what you measured on site.</li>
+  <li>You have cut and fitted one test piece.</li>
+</ul>
+
+<h2>Keyboard keys</h2>
+<table>
+  <tr><th>Key</th><th>Does</th></tr>
+  <tr><td>V, R, D, C, O, M</td><td>Select, Room, Duct, Connect, Outlet, Measure</td></tr>
+  <tr><td>Tab</td><td>Switch 2D and 3D (after clicking the drawing)</td></tr>
+  <tr><td>Arrow keys</td><td>Slide the view. With Shift, move the selected thing.</td></tr>
+  <tr><td>Delete</td><td>Remove what is selected</td></tr>
+  <tr><td>Esc</td><td>Stop drawing</td></tr>
+  <tr><td>Ctrl+S, Ctrl+Z, Ctrl+Y</td><td>Save, Undo, Redo</td></tr>
+</table>
+</body>
+</html>
