@@ -410,6 +410,13 @@ const Drawing = memo(function Drawing({ project: P, c, k, sel }: { project: Proj
         const reachW = Math.max(w, 12 / k), reachD = Math.max(d, 12 / k);
         /* the unit's arrow is inside its square; a fan's points away from it */
         const go = o.type === 'out' ? null : blows(P, o), turn = go ? (Math.atan2(go.y, go.x) * 180) / Math.PI : 0;
+        /* a fan's openings, drawn as bars across the flow: inlet behind it, outlet in front */
+        const ports = o.type === 'fan' && (go!.x || go!.y)
+          ? ([['inlet', o.open, -1], ['outlet', o.out, 1]] as const).flatMap(([name, size, side]) => {
+              const f = faceOf({ open: size });
+              return f ? [{ name, len: Math.max(f.w, 8 / k), x: o.x + go!.x * side * z * 0.5, y: o.y + go!.y * side * z * 0.5 }] : [];
+            })
+          : [];
         return (
           <g key={o.id} data-k="item" data-id={o.id}>
             <rect x={o.x - reachW / 2 - 6 / k} y={o.y - reachD / 2 - 6 / k} width={reachW + 12 / k} height={reachD + 12 / k} fill="transparent" />
@@ -429,6 +436,7 @@ const Drawing = memo(function Drawing({ project: P, c, k, sel }: { project: Proj
                 {(go!.x || go!.y) ? (
                   <path data-testid="flow" d={`M${o.x + z * 0.6} ${o.y}h${z * 0.8}m${-z * 0.3} ${-z * 0.3}l${z * 0.3} ${z * 0.3}l${-z * 0.3} ${z * 0.3}`} fill="none" stroke={col} strokeWidth={2.5 / k} transform={`rotate(${turn} ${o.x} ${o.y})`} />
                 ) : <circle data-testid="flow" cx={o.x} cy={o.y} r={z * 0.7} fill="none" stroke={col} strokeWidth={lw} strokeDasharray={`${4 / k}`} />}
+                {ports.map((q) => <rect key={q.name} data-testid={q.name} x={q.x - 2.5 / k} y={q.y - q.len / 2} width={5 / k} height={q.len} fill={q.name === 'inlet' ? 'var(--sheet)' : col} stroke={col} strokeWidth={lw} transform={`rotate(${turn} ${q.x} ${q.y})`} />)}
                 {[0, 120, 240].map((a) => <path key={a} d={`M${o.x} ${o.y}q${q} ${-q * 0.2} ${q * 0.5} ${-q}q${-q * 0.7} 0 ${-q * 0.5} ${q}`} fill={col} transform={`rotate(${a} ${o.x} ${o.y})`} />)}
               </>
             ) : (

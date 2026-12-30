@@ -264,7 +264,20 @@ export default function View3D({ onLost }: { onLost: () => void }) {
           if (i.type === 'unit') return <Box key={i.id} x={i.x - 2.5} y={i.y - 2.5} z={Math.max(0, z - 2)} w={5} d={5} h={4} color={on ? col.sel : col.fit} sel={pickIt} />;
           const face = i.type === 'out' ? faceOf(i) : null, fw = face?.w ?? 1.6, fd = face?.d ?? 1.6;
           if (i.type === 'out') return <Box key={i.id} x={i.x - fw / 2} y={i.y - fd / 2} z={z - 0.15} w={fw} d={fd} h={0.3} color={on ? col.sel : c.N[i.x + ',' + i.y]?.hit ? col.ink : col.bad} sel={pickIt} />;
-          return <Box key={i.id} x={i.x - 1.2} y={i.y - 1.2} z={z - 0.5} w={2.4} d={2.4} h={1} color={on ? col.sel : col.fan} sel={pickIt} />;
+          /* the openings stand just proud of the housing: inlet on the back face, outlet on the front */
+          const way = blows(project, i), roof = !way.x && !way.y;
+          return (
+            <group key={i.id}>
+              <Box x={i.x - 1.2} y={i.y - 1.2} z={z - 0.5} w={2.4} d={2.4} h={1} color={on ? col.sel : col.fan} sel={pickIt} />
+              {([[i.open, -1], [i.out, 1]] as const).map(([size, side]) => {
+                const f = faceOf({ open: size });
+                if (!f) return null;
+                if (roof) return <Box key={side} x={i.x - f.w / 2} y={i.y - f.d / 2} z={side > 0 ? z + 0.5 : z - 0.65} w={f.w} d={f.d} h={0.15} color={col.ink} sel={pickIt} />;
+                const cx = i.x + way.x * side * 1.28, cy = i.y + way.y * side * 1.28, wx = way.x ? 0.15 : f.w, wy = way.x ? f.w : 0.15;
+                return <Box key={side} x={cx - wx / 2} y={cy - wy / 2} z={z - f.d / 2} w={wx} d={wy} h={f.d} color={col.ink} sel={pickIt} />;
+              })}
+            </group>
+          );
         })}
         {/* which way each unit and fan blows: above the unit, beside the fan */}
         {show.arrows && project.items.filter((i) => i.type !== 'out').map((i) => {

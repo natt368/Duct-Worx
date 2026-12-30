@@ -31,7 +31,9 @@ export interface Item { id: string; type: ItemType; x: number; y: number; cfm: n
   /** outlet, unit or fan height above the floor, ft; blank = at duct height */
   z?: number;
   /** which way a unit or fan blows on the plan; blank = worked out from the duct or the nearest wall */
-  dir?: Heading }
+  dir?: Heading;
+  /** a fan's discharge opening; `open` is its inlet */
+  out?: string }
 export const HEADINGS = ['right', 'down', 'left', 'up', 'roof'] as const;
 export type Heading = (typeof HEADINGS)[number];
 export type Params = Record<string, number>;

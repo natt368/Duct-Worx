@@ -125,6 +125,8 @@ export function planSheet(p: Project, c: Calc, date: string): Op[] {
     o.push({ p: box(i.x - w / 2, i.y - z / 2, w, z), z: 1, s: 'cut', f: i.type === 'unit' ? 0.55 : 1 });
     t(`${i.type === 'out' ? '' : ITEM_NAME[i.type] + ' '}${whole(i.cfm)} CFM`, i, 0, (z * k) / 2 + 9);
     if (i.name) t(i.name, i, 0, (-z * k) / 2 - 4);
+    const sizes = i.type === 'fan' ? [i.open && `inlet ${i.open}`, i.out && `outlet ${i.out}`].filter(Boolean).join(', ') : '';
+    if (sizes) t(sizes, i, 0, (z * k) / 2 + 17, 6);
     const go = i.type === 'out' ? null : blows(p, i);
     if (go && (go.x || go.y)) {
       /* an arrow just past the symbol */

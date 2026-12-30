@@ -581,3 +581,20 @@ test('exhaust fan: can be placed outside the building, blows away from it, and i
   await page.reload();
   await expect(page.getByTestId('flow')).toHaveAttribute('transform', /^rotate\(180 -3 /);
 });
+
+test('exhaust fan openings: inlet and outlet sizes are drawn, and reversing swaps their sides', async ({ page }) => {
+  await newProject(page, 'Fan openings');
+  await tool(page, 'Exhaust fan');
+  await click(page, 60, 20);
+  const panel = page.locator('aside');
+  await panel.getByLabel(/Inlet opening/).fill('36x36');
+  await panel.getByLabel(/Outlet opening/).fill('24x24');
+  await panel.getByLabel(/Outlet opening/).press('Enter');
+  await panel.getByLabel('Air blows').selectOption('right');
+  const x = async (id: string) => Number(await page.getByTestId(id).getAttribute('x'));
+  await expect(page.getByTestId('outlet')).toBeVisible();
+  expect(await x('outlet')).toBeGreaterThan(await x('inlet'));
+  await panel.getByRole('button', { name: 'Reverse airflow' }).click();
+  await expect(page.getByTestId('flow')).toHaveAttribute('transform', /^rotate\(180 /);
+  expect(await x('outlet')).toBeLessThan(await x('inlet'));
+});
