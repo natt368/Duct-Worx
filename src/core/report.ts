@@ -66,20 +66,26 @@ export function roomAir(p: Project, c: Calc, room: Room): RoomAir {
   return { area, ceiling, volume, target, supplied, short: target > 0 && supplied < target };
 }
 
-/** Outline in 3D of a level section of duct: [x0,x1,y0,y1,z0,z1] in feet. */
-const solidBox = (e: Calc['E'][number]): number[] => {
-  const xs = e.poly.map((q) => q.x), ys = e.poly.map((q) => q.y), h = (e.s.h ?? e.s.w) / 24;
-  return [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys), e.z - h, e.z + h];
-};
+/** Do two level sections overlap? Their outlines seen from above, tested edge by edge, and their heights. */
+function overlap(a: Calc['E'][number], b: Calc['E'][number]): boolean {
+  const half = (e: Calc['E'][number]) => (e.s.h ?? e.s.w) / 24;
+  if (!(a.z - half(a) < b.z + half(b) - 0.02 && b.z - half(b) < a.z + half(a) - 0.02)) return false;
+  return [a.poly, b.poly].every((poly) => poly.every((p, i) => {
+    const q = poly[(i + 1) % poly.length], n = Math.hypot(q.x - p.x, q.y - p.y);
+    if (n < 1e-9) return true;
+    const ax = -(q.y - p.y) / n, ay = (q.x - p.x) / n, span = (l: typeof poly) => l.map((v) => v.x * ax + v.y * ay);
+    const u = span(a.poly), w = span(b.poly);
+    return Math.min(...u) < Math.max(...w) - 0.02 && Math.min(...w) < Math.max(...u) - 0.02;
+  }));
+}
 /** Pairs of level ducts that pass through each other without being joined. */
 export function clashes(c: Calc): [string, string][] {
-  const out: [string, string][] = [], boxes = c.E.map(solidBox);
+  const out: [string, string][] = [];
   const joints = c.E.map((e) => [key(e.a), key(e.b)]);
   for (let i = 0; i < c.E.length; i++)
     for (let j = i + 1; j < c.E.length; j++) {
       if (joints[i].some((k) => joints[j].includes(k))) continue;
-      const a = boxes[i], b = boxes[j];
-      if ([0, 2, 4].every((k) => a[k] < b[k + 1] - 0.02 && b[k] < a[k + 1] - 0.02)) out.push([c.E[i].duct, c.E[j].duct]);
+      if (overlap(c.E[i], c.E[j])) out.push([c.E[i].duct, c.E[j].duct]);
     }
   return out;
 }
@@ -168,6 +174,7 @@ export function summarize(p: Project, c: Calc): Summary {
   if (c.plainTees.length) say(`${c.plainTees.length} branch${many(c.plainTees.length, '', 'es')} leave at a different height, so ${many(c.plainTees.length, 'it is', 'they are')} counted as a straight 90° tap, not a Y.`, ducts(c.plainTees.map((duct) => ({ duct }))));
   const unused = Object.keys(p.fittingOverrides).filter((k) => !c.F[k]);
   if (unused.length) say(`Settings you changed by hand are no longer used, because the fitting changed size: ${unused.join('; ')}. Check that fitting in Fittings.`);
+  if (c.skewed.length) say(`${c.skewed.length} angled branch${many(c.skewed.length, '', 'es')} on rectangular duct ${many(c.skewed.length, 'has', 'have')} only a square (90°) pattern. Lay ${many(c.skewed.length, 'it', 'them')} out on site.`, ducts(c.skewed.map((duct) => ({ duct }))));
   if (c.loop) say('Two ducts form a loop, so airflow there is only a guess. Remove one link.');
   const over = c.E.filter((e) => {
     const half = (e.s.h ?? e.s.w) / 24, mid = { x: (e.a.x + e.b.x) / 2, y: (e.a.y + e.b.y) / 2 };

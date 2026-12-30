@@ -1,7 +1,7 @@
 /* The 2D drawing. Coordinates are feet; `view` says which part of the building is on screen. */
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
-import { blows, calc, ductEnds, faceOf, key, type Calc, type XY } from '../core/calc';
-import { DEFAULT_CFM, addDucts, anywhere, extent, connect, dragEnd, exactEnd, inBuilding, itemAt, move, onWall, quant, resizeRoom, route, snapPoint, straighten, type Ref } from '../core/edit';
+import { blows, calc, ductEnds, faceOf, key, type Calc, type XY, nearestOn } from '../core/calc';
+import { DEFAULT_CFM, addDucts, anywhere, extent, connect, dragEnd, exactEnd, inBuilding, itemAt, move, onWall, quant, resizeRoom, newRun, snapPoint, straighten, type Ref } from '../core/edit';
 import { feet, parseFeet, whole } from '../core/format';
 import { newId, type Duct, type Project } from '../core/types';
 import { looking, useStore, type Selection } from '../state/store';
@@ -121,7 +121,7 @@ export function Plan() {
     cancelDraw();
     /* one thing drawn, then back to Select */
     if (d.kind === 'duct') {
-      const routed = route(st.project!, d.a, d.to);
+      const routed = newRun(st.project!, d.a, d.to);
       st.commit(addDucts(st.project!, routed));
       useStore.setState(routed.length ? { sel: null, tool: 'select' } : { sel: null });
       return;
@@ -182,7 +182,7 @@ export function Plan() {
     const st = useStore.getState();
     if (tool === 'connect') {
       /* by distance, so an elbow or branch drawn over the duct's end does not get in the way */
-      const off = (d: Duct) => Math.hypot(w.x - Math.min(Math.max(w.x, Math.min(d.x1, d.x2)), Math.max(d.x1, d.x2)), w.y - Math.min(Math.max(w.y, Math.min(d.y1, d.y2)), Math.max(d.y1, d.y2)));
+      const off = (d: Duct) => { const n = nearestOn(w, d); return Math.hypot(w.x - n.x, w.y - n.y); };
       const hit = project.ducts.filter((d) => off(d) <= Math.max(1.5, reach)).sort((a, b) => off(a) - off(b))[0];
       if (!hit) { setFirst(null); setSaid(''); drag.current = { t: 'pan', sx: q.x, sy: q.y, view: v }; return; }
       if (!first) { setFirst(hit.id); setSaid('Now tap the duct to join it to.'); return; }
@@ -499,7 +499,7 @@ function Ghost({ project, draw, k, fs }: { project: Project; draw: Draw; k: numb
     );
   }
   const measuring = draw.kind === 'measure' || draw.kind === 'scale';
-  const segs = draw.kind === 'duct' ? route(project, a, to) : [{ x1: a.x, y1: a.y, x2: to.x, y2: to.y }];
+  const segs = draw.kind === 'duct' ? newRun(project, a, to) : [{ x1: a.x, y1: a.y, x2: to.x, y2: to.y }];
   return (
     <g pointerEvents="none">
       <circle cx={a.x} cy={a.y} r={5 / k} fill="var(--duct)" />

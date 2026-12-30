@@ -1,5 +1,5 @@
 /* Changes to the plan: snapping, drawing, and stretching connected duct when something moves. */
-import { ductEnds, key, onDuct, type XY } from './calc';
+import { calc, ductEnds, heading, key, nearestOn, onDuct, slanted, type XY } from './calc';
 import { newId, type Duct, type ItemType, type Project } from './types';
 
 export type Kind = 'room' | 'duct' | 'item' | 'opening';
@@ -47,10 +47,8 @@ export function snapPoint(p: Project, v: XY, reach: number, items = true, skip: 
   let b = q, bd = Math.max(0.5, reach);
   for (const d of p.ducts) {
     if (skip.includes(d.id)) continue;
-    const c = {
-      x: Math.min(Math.max(q.x, Math.min(d.x1, d.x2)), Math.max(d.x1, d.x2)),
-      y: Math.min(Math.max(q.y, Math.min(d.y1, d.y2)), Math.max(d.y1, d.y2)),
-    };
+    /* grid point first, then onto the duct: a slanted duct is met square on */
+    const at = nearestOn(slanted(d) ? v : q, d), c = { x: quant(at.x), y: quant(at.y) };
     const z = Math.hypot(c.x - v.x, c.y - v.y);
     if (z < bd) { bd = z; b = c; }
   }
@@ -60,13 +58,39 @@ export function snapPoint(p: Project, v: XY, reach: number, items = true, skip: 
 type Seg = Pick<Duct, 'x1' | 'y1' | 'x2' | 'y2'>;
 const seg = (a: XY, b: XY): Seg => ({ x1: a.x, y1: a.y, x2: b.x, y2: b.y });
 
-/** A new run that is only slightly off straight is meant to be straight, unless it was aimed at an outlet, unit or duct. */
+/** A new run a few degrees off straight or off 45° is meant to be exact, unless it was aimed at an outlet, unit or duct. */
 export function straighten(p: Project, a: XY, to: XY, tol: number): XY {
   if (p.items.some((i) => i.type !== 'fan' && i.x === to.x && i.y === to.y) || p.ducts.some((d) => onDuct(to, d))) return to;
   const dx = Math.abs(to.x - a.x), dy = Math.abs(to.y - a.y);
   if (dy && dy <= tol && dx > tol) return { x: to.x, y: a.y };
   if (dx && dx <= tol && dy > tol) return { x: a.x, y: to.y };
+  if (dx > tol && dy > tol && dx !== dy && Math.abs(dx - dy) <= tol) {
+    const n = quant((dx + dy) / 2);
+    return { x: quant(a.x + Math.sign(to.x - a.x) * n), y: quant(a.y + Math.sign(to.y - a.y) * n) };
+  }
   return to;
+}
+
+/**
+ * The duct a drag from a to b makes: one straight run at whatever angle.
+ * With Y branches, a run from a main to a machine leaves the main at 45°, so the Y is the only fitting.
+ */
+export function newRun(p: Project, a: XY, b: XY): Seg[] {
+  if (key(a) === key(b)) return [];
+  if (p.settings.branch !== 'wye') return [seg(a, b)];
+  const machine = (z: XY) => p.items.some((i) => i.type === 'out' && key(i) === key(z));
+  const main = (z: XY) => p.ducts.find((d) => onDuct(z, d) && !ductEnds(d).some((e) => key(e) === key(z)));
+  const [from, to] = machine(b) && main(a) ? [a, b] : machine(a) && main(b) ? [b, a] : [null, null];
+  if (!from || !to) return [seg(a, b)];
+  const d = main(from)!;
+  /* each section of the main has its own direction, away from the collector, which may sit partway along it */
+  for (const e of calc(p).E) {
+    if (!e.used || e.duct !== d.id || !e.s.r) continue;
+    const u = heading(e.from, e.end), along = (to.x - d.x1) * u.x + (to.y - d.y1) * u.y, off = Math.abs((to.x - d.x1) * u.y - (to.y - d.y1) * u.x);
+    const at = { x: quant(d.x1 + u.x * (along - off)), y: quant(d.y1 + u.y * (along - off)) };
+    if (off > 0.5 && onDuct(at, { x1: e.from.x, y1: e.from.y, x2: e.end.x, y2: e.end.y }) && !ductEnds(d).some((z) => Math.hypot(z.x - at.x, z.y - at.y) < 0.5)) return [seg(at, to)];
+  }
+  return [seg(a, b)];
 }
 
 /** An item of the same kind already at this spot, which a second one would hide under. */
@@ -97,17 +121,15 @@ export function connect(p: Project, firstId: string, secondId: string): { p: Pro
   if (joined.has(b.id)) return { why: 'Those two are already connected.' };
 
   /* crossing without a joint: cut the first one there, which makes the joint */
-  const [v, h] = a.x1 === a.x2 ? [a, b] : [b, a];
-  const x = { x: v.x1, y: h.y1 };
-  if ((v.x1 === v.x2) !== (h.x1 === h.x2) && onDuct(x, v) && onDuct(x, h)) {
+  const den = (a.x2 - a.x1) * (b.y2 - b.y1) - (a.y2 - a.y1) * (b.x2 - b.x1);
+  const t = den ? ((b.x1 - a.x1) * (b.y2 - b.y1) - (b.y1 - a.y1) * (b.x2 - b.x1)) / den : -1;
+  const x = { x: quant(a.x1 + (a.x2 - a.x1) * t), y: quant(a.y1 + (a.y2 - a.y1) * t) };
+  if (den && onDuct(x, a) && onDuct(x, b)) {
     const rest = { ...a, id: newId(), x1: x.x, y1: x.y };
     return { p: { ...p, ducts: [...p.ducts.map((d) => (d.id === a.id ? { ...d, x2: x.x, y2: x.y } : d)), rest] } };
   }
 
-  const nearest = (z: XY, d: Duct): XY => ({
-    x: Math.min(Math.max(z.x, Math.min(d.x1, d.x2)), Math.max(d.x1, d.x2)),
-    y: Math.min(Math.max(z.y, Math.min(d.y1, d.y2)), Math.max(d.y1, d.y2)),
-  });
+  const nearest = (z: XY, d: Duct): XY => { const n = nearestOn(z, d); return { x: quant(n.x), y: quant(n.y) }; };
   const pairs: [XY, XY][] = [
     ...ductEnds(a).flatMap((z) => ductEnds(b).map((w): [XY, XY] => [z, w])),
     ...ductEnds(a).map((z): [XY, XY] => [z, nearest(z, b)]),
@@ -117,15 +139,15 @@ export function connect(p: Project, firstId: string, secondId: string): { p: Pro
   /* ties go to the earlier pair, so end to end wins over making a branch */
   const [from, to] = pairs.reduce((m, q) => (far(q) < far(m) ? q : m));
   /* a piece that would only run back along either duct is left out */
-  const segs = route(p, from, to, a.x1 === a.x2 ? 'y' : 'x')
+  const segs = (slanted(a) || slanted(b) ? [seg(from, to)] : route(p, from, to, a.x1 === a.x2 ? 'y' : 'x'))
     .filter((s) => ![a, b].some((d) => onDuct({ x: s.x1, y: s.y1 }, d) && onDuct({ x: s.x2, y: s.y2 }, d)));
   return { p: addDucts(p, segs) };
 }
 
 /** A run of an exact typed length from `a`, straight toward the pointer. */
 export function exactEnd(a: XY, toward: XY, len: number): XY {
-  const dx = toward.x - a.x, dy = toward.y - a.y;
-  return Math.abs(dx) >= Math.abs(dy) ? { x: quant(a.x + (dx < 0 ? -len : len)), y: a.y } : { x: a.x, y: quant(a.y + (dy < 0 ? -len : len)) };
+  const h = heading(a, toward), u = h.x || h.y ? h : { x: 1, y: 0 };
+  return { x: quant(a.x + u.x * len), y: quant(a.y + u.y * len) };
 }
 
 /** New runs take the height of the duct they start from. */
@@ -161,6 +183,52 @@ const dropEmpty = (p: Project, keep?: string): Project => ({ ...p, ducts: p.duct
 
 /** Move the selected thing by dx,dy feet from where it was, stretching anything joined to it. */
 export function move(from: Project, ref: Ref, dx: number, dy: number, reach: number): Project {
+  const p = shift(from, ref, dx, dy, reach);
+  return ref.kind === 'duct' || ref.kind === 'item' ? rejoin(from, p) : p;
+}
+
+/** A branch or machine that met a slanted duct partway along still meets it after either one has moved. */
+function rejoin(from: Project, p: Project): Project {
+  const now = (id: string) => p.ducts.find((d) => d.id === id);
+  for (const host of from.ducts) {
+    const next = now(host.id);
+    if (!next) continue;
+    const moved = [host.x1, host.y1, host.x2, host.y2].join() !== [next.x1, next.y1, next.x2, next.y2].join();
+    const mid = (z: XY) => onDuct(z, host) && !ductEnds(host).some((e) => key(e) === key(z));
+    /* where a point that was on the old line belongs on the new one */
+    const onNew = (z: XY): XY => {
+      const t = Math.hypot(z.x - host.x1, z.y - host.y1) / Math.hypot(host.x2 - host.x1, host.y2 - host.y1);
+      return { x: quant(next.x1 + (next.x2 - next.x1) * t), y: quant(next.y1 + (next.y2 - next.y1) * t) };
+    };
+    for (const old of from.ducts) {
+      const d = now(old.id);
+      if (old.id === host.id || !d || !(slanted(host) || slanted(old))) continue;
+      ductEnds(old).forEach((z, k) => {
+        if (!mid(z)) return;
+        const end = ductEnds(d)[k], other = ductEnds(d)[1 - k];
+        if (onDuct(end, next)) return;
+        let to = onNew(z);
+        if (!moved) {
+          /* the main stayed put: run the branch along its own line until it meets the main again */
+          const den = (end.x - other.x) * (next.y2 - next.y1) - (end.y - other.y) * (next.x2 - next.x1);
+          const t = den ? ((next.x1 - other.x) * (next.y2 - next.y1) - (next.y1 - other.y) * (next.x2 - next.x1)) / den : -1;
+          const hit = { x: quant(other.x + (end.x - other.x) * t), y: quant(other.y + (end.y - other.y) * t) };
+          if (t > 0 && onDuct(hit, next)) to = hit;
+        }
+        d[`x${k ? 2 : 1}`] = to.x;
+        d[`y${k ? 2 : 1}`] = to.y;
+      });
+    }
+    if (moved && slanted(host))
+      for (const i of p.items) {
+        const was = from.items.find((o) => o.id === i.id);
+        if (was && i.type !== 'fan' && mid(was) && !onDuct(i, next)) Object.assign(i, onNew(was));
+      }
+  }
+  return p;
+}
+
+function shift(from: Project, ref: Ref, dx: number, dy: number, reach: number): Project {
   const p = structuredClone(from), s = p.settings;
   dx = snapValue(dx, s.snap);
   dy = snapValue(dy, s.snap);
@@ -194,13 +262,14 @@ export function move(from: Project, ref: Ref, dx: number, dy: number, reach: num
     /* a wobble of a few inches while dragging must not put a tiny jog and two elbows in the run */
     for (const d of joined) {
       const z = ductEnds(d), far = key(z[0]) === key(old) ? z[1] : z[0];
+      if (slanted(d)) continue;
       const c = d.x1 === d.x2 ? 'x' : 'y';
       if (Math.abs(q[c] - far[c]) <= reach) q[c] = far[c];
     }
     const extra: Duct[] = [];
     for (const d of joined) {
       const z = ductEnds(d), far = key(z[0]) === key(old) ? z[1] : z[0];
-      const r = route(p, far, q, d.x1 === d.x2 ? 'y' : 'x');
+      const r = slanted(d) ? [seg(far, q)] : route(p, far, q, d.x1 === d.x2 ? 'y' : 'x');
       if (r.length) Object.assign(d, r[0]);
       else Object.assign(d, seg(q, q));
       if (r[1]) extra.push({ ...d, ...r[1], id: newId() });
@@ -212,6 +281,15 @@ export function move(from: Project, ref: Ref, dx: number, dy: number, reach: num
   }
   const o = p.ducts.find((d) => d.id === ref.id);
   if (!o) return p;
+  /* a slanted duct moves as it is, taking with it whatever is on it */
+  if (slanted(o)) {
+    const was = { ...o }, slid = (z: XY): XY => ({ x: quant(z.x + dx), y: quant(z.y + dy) });
+    for (const i of p.items) if (i.type !== 'fan' && onDuct(i, was)) Object.assign(i, slid(i));
+    for (const d of p.ducts) {
+      ductEnds(d).forEach((z, k) => { if (d === o || onDuct(z, was)) { const n = slid(z); d[`x${k ? 2 : 1}`] = n.x; d[`y${k ? 2 : 1}`] = n.y; } });
+    }
+    return dropEmpty(p, ref.id);
+  }
   /* slide a whole straight run sideways and stretch the ducts that meet it */
   const v = o.x1 === o.x2, c = v ? 'x' : 'y';
   const run = new Set([o.id]);
@@ -220,7 +298,7 @@ export function move(from: Project, ref: Ref, dx: number, dy: number, reach: num
   while (n !== run.size) {
     n = run.size;
     for (const d of p.ducts)
-      if ((d.x1 === d.x2) === v && d[`${c}1`] === o[`${c}1`] && p.ducts.some((j) => run.has(j.id) && touch(j, d))) run.add(d.id);
+      if (!slanted(d) && (d.x1 === d.x2) === v && d[`${c}1`] === o[`${c}1`] && p.ducts.some((j) => run.has(j.id) && touch(j, d))) run.add(d.id);
   }
   const lim = v ? s.length : s.width, was = o[`${c}1`];
   /* a run that is already outside, to reach a unit on its pad, stays free to be out there */
@@ -229,7 +307,7 @@ export function move(from: Project, ref: Ref, dx: number, dy: number, reach: num
   for (const i of p.items) if (i.type !== 'fan' && G.some((d) => onDuct(i, d))) i[c] = quant(i[c] + g);
   for (const d of p.ducts) {
     if (run.has(d.id)) { d[`${c}1`] = quant(d[`${c}1`] + g); d[`${c}2`] = quant(d[`${c}2`] + g); }
-    else if ((d.x1 === d.x2) !== v) ductEnds(d).forEach((z, k) => { if (G.some((q) => onDuct(z, q))) d[`${c}${k ? 2 : 1}`] = quant(d[`${c}${k ? 2 : 1}`] + g); });
+    else if (slanted(d) || (d.x1 === d.x2) !== v) ductEnds(d).forEach((z, k) => { if (G.some((q) => onDuct(z, q))) d[`${c}${k ? 2 : 1}`] = quant(d[`${c}${k ? 2 : 1}`] + g); });
   }
   return dropEmpty(p, ref.id);
 }
@@ -240,6 +318,13 @@ export function dragEnd(from: Project, ductId: string, end: 0 | 1, to: XY, reach
   if (!d) return p;
   const q = snapPoint(p, to, reach, true, [ductId]), v = d.x1 === d.x2, c = v ? 'y' : 'x';
   const n = `${c}${end ? 2 : 1}` as const, m = `${c}${end ? 1 : 2}` as const;
+  if (slanted(d)) {
+    /* stretched along its own line, so the angle holds */
+    const [a, b] = ductEnds(d), still = end ? a : b, was = end ? b : a, u = heading(still, was);
+    const len = (q.x - still.x) * u.x + (q.y - still.y) * u.y;
+    if (len > 0.5) { d[`x${end ? 2 : 1}`] = quant(still.x + u.x * len); d[`y${end ? 2 : 1}`] = quant(still.y + u.y * len); }
+    return p;
+  }
   if (q[c] !== d[m]) d[n] = q[c];
   return p;
 }

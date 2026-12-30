@@ -37,6 +37,8 @@ export interface Calc {
   extra: { s: Size; len: number; duct: string }[];
   /** round branches counted as straight taps although Y branches are asked for */
   plainTees: string[];
+  /** angled branches that only have a square (90°) pattern */
+  skewed: string[];
   stubs: Stub[];
   risers: Riser[];
   bends: Bend[];
@@ -50,10 +52,28 @@ export interface Calc {
   worst: number;
 }
 
-export const onDuct = (p: XY, d: Pick<Duct, 'x1' | 'y1' | 'x2' | 'y2'>): boolean =>
-  d.x1 === d.x2
-    ? p.x === d.x1 && p.y >= Math.min(d.y1, d.y2) && p.y <= Math.max(d.y1, d.y2)
-    : p.y === d.y1 && p.x >= Math.min(d.x1, d.x2) && p.x <= Math.max(d.x1, d.x2);
+type Line = Pick<Duct, 'x1' | 'y1' | 'x2' | 'y2'>;
+export const slanted = (d: Line): boolean => d.x1 !== d.x2 && d.y1 !== d.y2;
+/** The closest point of a duct's centre line to p. */
+export function nearestOn(p: XY, d: Line): XY {
+  const dx = d.x2 - d.x1, dy = d.y2 - d.y1, t = Math.min(1, Math.max(0, ((p.x - d.x1) * dx + (p.y - d.y1) * dy) / (dx * dx + dy * dy || 1)));
+  return { x: d.x1 + dx * t, y: d.y1 + dy * t };
+}
+/** Square ducts are exact; a slanted one passes between grid points, so allow a hair (1/8"). */
+export const onDuct = (p: XY, d: Line): boolean => {
+  const q = nearestOn(p, d);
+  return Math.hypot(q.x - p.x, q.y - p.y) <= (slanted(d) ? 0.01 : 1e-9);
+};
+/** A step of length 1 from a toward b. */
+export const heading = (a: XY, b: XY): XY => {
+  const x = b.x - a.x, y = b.y - a.y, n = Math.hypot(x, y) || 1;
+  return { x: x / n, y: y / n };
+};
+/** How far round b is from a, in whole degrees, 0 to 180. */
+export const angleBetween = (a: XY, b: XY): number => Math.round((Math.acos(Math.min(1, Math.max(-1, a.x * b.x + a.y * b.y))) * 180) / Math.PI);
+/** A kink this small is taken up in the joint: nobody forms a 3° elbow. */
+export const STRAIGHT = 5;
+const same = (a: XY, b: XY) => Math.abs(a.x - b.x) < 0.02 && Math.abs(a.y - b.y) < 0.02;
 export const key = (p: XY): string => p.x + ',' + p.y;
 export const ductEnds = (d: Pick<Duct, 'x1' | 'y1' | 'x2' | 'y2'>): [XY, XY] => [{ x: d.x1, y: d.y1 }, { x: d.x2, y: d.y2 }];
 
@@ -66,7 +86,8 @@ export function faceOf(i: { open?: string }): { w: number; d: number; round: boo
 /** The heading that blows the other way. A roof fan has none. */
 export function reversed(p: Project, i: Item): Heading | null {
   const w = blows(p, i);
-  return w.x > 0 ? 'left' : w.x < 0 ? 'right' : w.y > 0 ? 'up' : w.y < 0 ? 'down' : null;
+  if (!w.x && !w.y) return null;
+  return Math.abs(w.x) >= Math.abs(w.y) ? (w.x > 0 ? 'left' : 'right') : w.y > 0 ? 'up' : 'down';
 }
 
 /** Which way a unit or fan blows, as a step on the plan. 0, 0 means straight out through the roof. */
@@ -78,7 +99,7 @@ export function blows(p: Project, i: Item): XY {
     const flip = p.settings.system === 'dust' ? -1 : 1;
     for (const d of p.ducts) {
       const [a, b] = ductEnds(d), far = a.x === i.x && a.y === i.y ? b : b.x === i.x && b.y === i.y ? a : null;
-      if (far) return { x: flip * Math.sign(far.x - i.x), y: flip * Math.sign(far.y - i.y) };
+      if (far) { const h = heading(i, far); return { x: flip * h.x || 0, y: flip * h.y || 0 }; }
     }
     return { x: flip, y: 0 };
   }
@@ -96,12 +117,13 @@ export function calc(p: Project): Calc {
   p.ducts.forEach((d, di) => {
     const u: Record<string, XY> = {};
     pts.filter((q) => onDuct(q, d)).forEach((q) => (u[key(q)] = { x: q.x, y: q.y }));
-    const l = Object.values(u).sort((a, b) => a.x - b.x || a.y - b.y);
+    const along = (q: XY) => (q.x - d.x1) * (d.x2 - d.x1) + (q.y - d.y1) * (d.y2 - d.y1), up = d.x1 < d.x2 || (d.x1 === d.x2 && d.y1 < d.y2) ? 1 : -1;
+    const l = Object.values(u).sort((a, b) => up * (along(a) - along(b)));
     for (let i = 1; i < l.length; i++) {
       const a = l[i - 1], b = l[i], k = key(a) + '|' + key(b);
       if (seen[k]) continue;
       seen[k] = 1;
-      const e = { a, b, di, duct: d.id, len: Math.abs(a.x - b.x) + Math.abs(a.y - b.y), q: 0, z: d.z ?? set.ductElevation, loss: 0, flows: [] as number[] } as Edge;
+      const e = { a, b, di, duct: d.id, len: Math.hypot(a.x - b.x, a.y - b.y), q: 0, z: d.z ?? set.ductElevation, loss: 0, flows: [] as number[] } as Edge;
       E.push(e);
       for (const z of [a, b]) node(z).es.push(e);
     }
@@ -147,7 +169,6 @@ export function calc(p: Project): Calc {
 
   const counts: Record<string, number> = {}, F: Record<string, PlanFitting> = {}, shapes: Calc['shapes'] = [];
   const add = (t: string) => (counts[t] = (counts[t] || 0) + 1);
-  const vert = (e: Edge) => e.a.x === e.b.x;
   let worst = 0;
 
   /* fittings: every joint becomes real pieces, and their lengths come off the straight duct */
@@ -165,7 +186,9 @@ export function calc(p: Project): Calc {
           : a.r ? put('s2r', { W: b.w, H: b.h!, D: a.w }, `Round to square, ${a.t} to ${b.t}`)
             : put('s2r', { W: a.w, H: a.h!, D: b.w }, `Square to round, ${a.t} to ${b.t}`);
   const cap = (s: Size) => (s.r ? put('rcap', { D: s.w }, `Round end cap, ${s.t}`) : put('bcap', { W: s.w, H: s.h! }, `Square end cap, ${s.t}`));
-  const dir = (e: Edge): XY => ({ x: Math.sign(e.end.x - e.from.x), y: Math.sign(e.end.y - e.from.y) });
+  const dir = (e: Edge): XY => heading(e.from, e.end);
+  const bend = (a: Edge, b: Edge) => angleBetween(dir(a), dir(b));
+  const skewed: string[] = [];
   const open: Record<string, Size> = {};
   for (const i of p.items)
     if (i.open && i.type !== 'fan') { const o = parseSize(i.open); if (o) open[key(i)] = o; }
@@ -222,7 +245,7 @@ export function calc(p: Project): Calc {
       continue;
     }
     const par = n.par!;
-    const turn = par.inn && vert(par.inn) !== vert(e) && !differs(par.inn.z, e.z), u = dir(e);
+    const turn = par.inn && bend(par.inn, e) > STRAIGHT && !differs(par.inn.z, e.z), u = dir(e);
     n.dp = par.dp + e.loss + (e.len * friction(e.q, e.s.de)) / 100 + (turn ? (par.kids.length > 1 ? LOSS.branch : LOSS.elbow) * velocityPressure(e.v) : 0);
     let drop = 0, fall: Riser | undefined;
     const dz = n.out ? itemZ[key(n)] : undefined;
@@ -253,48 +276,71 @@ export function calc(p: Project): Calc {
       continue;
     }
     if (k.length === 1 && differs(k[0].z, e.z)) { start(k[0], e.s, 0); continue; }
-    if (k.length === 1 && vert(k[0]) !== vert(e)) {
-      const c = k[0];
-      const q = e.s.r ? put('relb', { D: e.s.w }, `Round elbow, ${e.s.t}`) : put('belb', { W: e.s.w, H: e.s.h! }, `Square elbow, ${e.s.t}`);
-      const rc = (e.s.r ? q.par.R : q.par.T + e.s.w / 2) / 12;
+    if (k.length === 1 && bend(e, k[0]) > STRAIGHT) {
+      const c = k[0], deg = bend(e, c), lead = deg === 90 ? '' : `${deg}° `;
+      const named = (kind: string) => (lead ? `${lead}${kind.toLowerCase()} elbow` : `${kind} elbow`);
+      const q = e.s.r ? put('relb', { D: e.s.w, a: deg }, `${named('Round')}, ${e.s.t}`) : put('belb', { W: e.s.w, H: e.s.h!, a: deg }, `${named('Square')}, ${e.s.t}`);
+      /* how far the elbow reaches back along each duct from the corner */
+      const rc = ((e.s.r ? q.par.R : q.par.T + e.s.w / 2) / 12) * Math.tan((Math.min(deg, 175) * Math.PI) / 360);
       e.t1 = rc;
       start(c, e.s, rc);
       later.push({ n, e, c, rc, f: q.label });
       continue;
     }
-    const st = k.find((c) => vert(c) === vert(e)), br = k.filter((c) => c !== st);
-    const isY = (c: Edge) => set.branch === 'wye' && !!e.s.r && !!c.s.r && !differs(c.z, e.z);
+    const st = k.find((c) => bend(e, c) <= STRAIGHT), br = k.filter((c) => c !== st);
+    const isY = (c: Edge) => set.branch === 'wye' && !!e.s.r && !!c.s.r && !differs(c.z, e.z) && bend(e, c) < 170 && bend(e, c) > 10;
     const tees = br.filter((c) => !isY(c)), ys = br.filter(isY);
-    let m = tees.length ? Math.max(...tees.map((c) => c.s.w)) / 24 + 0.25 : 0, before = 0, redLen = 0;
+    /* a saddle leaning back is the same pattern turned round; one flatter than 30° has no pattern and says so */
+    const lateral = (c: Edge) => Math.min(bend(e, c), 180 - bend(e, c));
+    const slope = (c: Edge) => Math.sin((Math.max(10, lateral(c)) * Math.PI) / 180);
+    /* how far down the main the hole reaches: a leaning branch moves its hole along */
+    const hole = (c: Edge) => Math.max(0, c.s.w / 24 / slope(c) + ((e.s.w / 24) * Math.cos((bend(e, c) * Math.PI) / 180)) / slope(c));
+    let m = tees.length ? Math.max(...tees.map(hole)) + 0.25 : 0, before = 0, redLen = 0;
+    /* where the first Y body starts, past the joint */
+    let first: number | undefined;
     let after: number | undefined;
-    if (set.branch === 'wye') plainTees.push(...tees.filter((c) => e.s.r && c.s.r).map((c) => c.duct));
+    if (set.branch === 'wye') plainTees.push(...tees.filter((c) => e.s.r && c.s.r && differs(c.z, e.z)).map((c) => c.duct));
     ys.forEach((c, i) => {
       /* the first Y also takes the step down to the next size of main */
       const step = i === 0 && st && st.s.r && !differs(st.z, e.z) ? st.s.w : e.s.w;
       const sz = (x: number) => x + '"';
-      const q = put('wye', { A: e.s.w, B: step, d: c.s.w, a: 45 },
-        step === e.s.w ? `Y branch, ${sz(c.s.w)} branch on ${e.s.t}` : `Y branch, ${e.s.t} out × ${sz(step)} in × ${sz(c.s.w)} branch`, true);
-      const { A, B, d, a, L, M } = q.par, ang = (a * Math.PI) / 180, phi = 90 - a, v = dir(c);
-      const elbow = phi > 0 ? put('relb', { D: d, a: phi }, `${phi}° round elbow, ${sz(d)}`) : null;
-      const turn = elbow ? (elbow.par.R / 12) * Math.tan((phi * Math.PI) / 360) : 0;
-      const end = A / 24 / Math.sin(ang) + L / 12, back = (end + turn) * Math.cos(ang), side = (end + turn) * Math.sin(ang) + turn;
+      const v = dir(c), deg = bend(e, c);
+      /* a branch drawn close to 45° is just the Y, set to that angle; any other needs an elbow after it */
+      const a0 = Math.abs(deg - 45) <= 8 ? deg : 45;
+      /* Ys cut at different angles are different patterns, so the name says which */
+      const kind = a0 === 45 ? 'Y branch' : `${a0}° Y branch`;
+      const q = put('wye', { A: e.s.w, B: step, d: c.s.w, a: a0 },
+        step === e.s.w ? `${kind}, ${sz(c.s.w)} branch on ${e.s.t}` : `${kind}, ${e.s.t} out × ${sz(step)} in × ${sz(c.s.w)} branch`, true);
+      const { A, B, d, a, L, M } = q.par, ang = (a * Math.PI) / 180, turnBy = Math.abs(deg - a), th = (deg * Math.PI) / 180;
+      const elbow = turnBy > STRAIGHT ? put('relb', { D: d, a: turnBy }, `${turnBy}° round elbow, ${sz(d)}`) : null;
+      const turn = elbow ? (elbow.par.R / 12) * Math.tan((turnBy * Math.PI) / 360) : 0;
+      const end = A / 24 / Math.sin(ang) + L / 12, leg = end + turn;
+      /* `reach` is how far along the branch line the corner sits; `back` how far before the joint the Y leaves the main */
+      const reach = elbow ? (leg * Math.sin(ang)) / Math.sin(th) : leg;
+      const back = elbow ? leg * Math.cos(ang) - reach * Math.cos(th) : 0, side = reach + turn;
       const centre = -back + A / 24 / Math.tan(ang);
       before = Math.max(before, M / 24 - centre);
       after = Math.max(after ?? -1e9, M / 24 + centre);
+      first = Math.min(first ?? 1e9, centre - M / 24);
       if (Math.abs(A - B) > 1e-6 && st && !redLen) redLen = coneLength(A, B) / 12;
-      const lean = { x: u.x * Math.cos(ang) + v.x * Math.sin(ang), y: u.y * Math.cos(ang) + v.y * Math.sin(ang) };
+      const cross = Math.sign(u.x * v.y - u.y * v.x) || 1, w = { x: -u.y * cross, y: u.x * cross };
+      const lean = elbow ? { x: u.x * Math.cos(ang) + w.x * Math.sin(ang), y: u.y * Math.cos(ang) + w.y * Math.sin(ang) } : v;
       const from = { x: n.x - u.x * back, y: n.y - u.y * back }, to = { x: n.x + v.x * side, y: n.y + v.y * side };
       const size = { ...c.s, w: d };
       wyes.push({ at: { x: n.x, y: n.y }, from, lean, end, turn, out: v, to, s: size, z: e.z, f: q.label, elbow: elbow?.label ?? q.label, duct: c.duct });
-      const corner = { x: from.x + lean.x * (end + turn), y: from.y + lean.y * (end + turn) };
+      const corner = { x: from.x + lean.x * leg, y: from.y + lean.y * leg };
       shapes.push({ f: q.label, p: quad(from, lean, 0, end, d, d) });
-      shapes.push({ f: elbow?.label ?? q.label, p: quad(from, lean, end, end + turn, d, d) });
-      shapes.push({ f: elbow?.label ?? q.label, p: quad(corner, v, 0, turn, d, d) });
+      if (elbow) {
+        shapes.push({ f: elbow.label, p: quad(from, lean, end, leg, d, d) });
+        shapes.push({ f: elbow.label, p: quad(corner, v, 0, turn, d, d) });
+      }
       c.t0 = side;
     });
     before = Math.max(0, before);
     /* a Y body that ends before the joint leaves a short length of main that still has to be made */
     if (after !== undefined && after < 0 && !tees.length) extra.push({ s: e.s, len: -after, duct: e.duct });
+    /* and a body that starts past the joint leaves main between the joint and itself */
+    if (first !== undefined && first > 0 && !tees.length) extra.push({ s: e.s, len: first, duct: e.duct });
     m = Math.max(m, after ?? 0, 0);
     /* the main under a straight tap is real duct */
     if (!ys.length && m) extra.push({ s: e.s, len: m, duct: e.duct });
@@ -311,13 +357,16 @@ export function calc(p: Project): Calc {
     for (const c of tees) {
       const h = e.s.w / 24;
       let q: PlanFitting | null = null;
-      if (e.s.r && c.s.r) q = put('tap', { D: e.s.w, d: c.s.w }, `Round branch, ${c.s.t} on ${e.s.t}`);
+      const deg = Math.max(1, lateral(c)), round = e.s.r && c.s.r;
+      if (round) q = put('tap', { D: e.s.w, d: c.s.w, a: deg }, `${deg === 90 ? 'Round' : `${deg}° round`} branch, ${c.s.t} on ${e.s.t}`);
       else if (!e.s.r && !c.s.r) q = put('shoe', { W: c.s.w, H: c.s.h! }, `Square branch, ${c.s.t}`);
       else if (c.s.r) q = put('pipe', { D: c.s.w, L: 6 }, `Round collar on square duct, ${c.s.t}`);
       else q = put('tapx', { D: e.s.w, W: c.s.w, H: c.s.h!, L: 6 }, `Square branch on round main, ${c.s.t} on ${e.s.t}`);
-      const L = q ? q.par.L / 12 : 0;
-      c.t0 = h + L;
-      if (q) c.tr.push({ at: h, L, a: c.s.w, b: c.s.w, f: q.label });
+      /* only the round saddle has an angled pattern */
+      if (!round && Math.abs(bend(e, c) - 90) > 2) skewed.push(c.duct);
+      const L = q ? q.par.L / 12 : 0, wall = round ? h / slope(c) : h;
+      c.t0 = wall + L;
+      if (q) c.tr.push({ at: wall, L, a: c.s.w, b: c.s.w, f: q.label });
     }
   }
 
@@ -346,22 +395,25 @@ export function calc(p: Project): Calc {
       const into = e.end.x === r.x && e.end.y === r.y && e.z === r.z0;
       if (!into && !(r.outDir && e.from.x === r.x && e.from.y === r.y && e.z === r.z1)) continue;
       const d = dir(e), side = into ? r.inDir : r.outDir!;
-      if (d.x !== side.x || d.y !== side.y) continue;
+      if (!same(d, side)) continue;
       /* a branch or transition already fills the rest of the way */
       const reach = into ? e.t1 * e.g : Math.min(e.t0 * e.g, ...e.tr.map((t) => t.at * e.g));
       shapes.push({ f: r.label, p: quad(r, into ? { x: -d.x, y: -d.y } : d, -r.s.w / 24, reach, r.s.w, r.s.w) });
     }
   for (const { n, e, c, rc, f } of later) {
     const u = dir(e), v = dir(c), r1 = rc * Math.min(e.g, c.g), w = e.s.w / 24;
-    const o = { x: n.x + (v.x - u.x) * r1, y: n.y + (v.y - u.y) * r1 };
+    const th = Math.acos(Math.min(1, Math.max(-1, u.x * v.x + u.y * v.y))), cross = Math.sign(u.x * v.y - u.y * v.x) || 1;
+    /* q points from the incoming duct toward the inside of the turn */
+    const q = { x: -u.y * cross, y: u.x * cross }, mid = r1 / Math.tan(th / 2);
+    const o = { x: n.x - u.x * r1 + q.x * mid, y: n.y - u.y * r1 + q.y * mid };
     const arc = (r: number, b?: 1) => Array.from({ length: 11 }, (_, i) => {
-      const t = ((b ? 10 - i : i) * Math.PI) / 20;
-      return { x: o.x + r * (u.x * Math.sin(t) - v.x * Math.cos(t)), y: o.y + r * (u.y * Math.sin(t) - v.y * Math.cos(t)) };
+      const t = ((b ? 10 - i : i) * th) / 10;
+      return { x: o.x + r * (u.x * Math.sin(t) - q.x * Math.cos(t)), y: o.y + r * (u.y * Math.sin(t) - q.y * Math.cos(t)) };
     });
     if (r1 < rc - 1e-6)
       for (const [q, d] of [[n, { x: -u.x, y: -u.y }], [n, v]] as const) shapes.push({ f, p: quad(q, d, 0, r1, e.s.w, e.s.w) });
-    shapes.push({ f, p: [...arc(r1 + w), ...arc(Math.max(0, r1 - w), 1)] });
+    shapes.push({ f, p: [...arc(mid + w), ...arc(Math.max(0, mid - w), 1)] });
     bends.push({ n: { x: n.x, y: n.y }, inDir: u, outDir: v, r: r1, s: e.s, z: e.z, f, duct: e.duct });
   }
-  return { E, N, counts, F, shapes, loop, worst, risers, bends, stubs, wyes, extra, plainTees };
+  return { E, N, counts, F, shapes, loop, worst, risers, bends, stubs, wyes, extra, plainTees, skewed };
 }

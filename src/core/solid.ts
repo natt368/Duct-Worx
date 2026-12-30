@@ -1,5 +1,5 @@
 /* The job as 3D triangles. Feet; x and y as on the plan, z is height above the floor. */
-import type { Calc, Edge, XY } from './calc';
+import { heading, type Calc, type Edge, type XY } from './calc';
 import { parseSize, type Size } from './sizing';
 import type { Project } from './types';
 
@@ -61,7 +61,7 @@ function arc(start: V3, from: V3, to: V3, r: number, across: V3, s: Size): Stati
 export function solids(p: Project, c: Calc): Part[] {
   const out: Part[] = [];
   const put = (kind: Part['kind'], id: string, look: Look, st: Station[]) => out.push({ kind, id, look, ...sweep(st) });
-  const dirOf = (e: Edge): XY => ({ x: Math.sign(e.end.x - e.from.x), y: Math.sign(e.end.y - e.from.y) });
+  const dirOf = (e: Edge): XY => heading(e.from, e.end);
   const sizes: Record<string, Size> = {};
   for (const e of c.E) sizes[e.s.w] ??= e.s;
 
@@ -87,7 +87,7 @@ export function solids(p: Project, c: Calc): Part[] {
   const fill = (n: XY, side: XY, into: boolean, z: number, radius: number, s: Size) => {
     for (const e of c.E) {
       const end = into ? e.end : e.from, d = dirOf(e), reach = (into ? e.t1 : e.t0) * e.g;
-      if (end.x !== n.x || end.y !== n.y || e.z !== z || d.x !== side.x || d.y !== side.y || reach <= radius + 0.01) continue;
+      if (end.x !== n.x || end.y !== n.y || e.z !== z || Math.hypot(d.x - side.x, d.y - side.y) > 0.02 || reach <= radius + 0.01) continue;
       const sign = into ? -1 : 1, at = (ft: number): V3 => [n.x + sign * side.x * ft, n.y + sign * side.y * ft, z];
       /* a branch or transition already fills part of the way */
       const upto = into ? reach : Math.min(reach, ...e.tr.map((q) => q.at * e.g));
@@ -106,7 +106,7 @@ export function solids(p: Project, c: Calc): Part[] {
     const at = (q: XY): V3 => [q.x, q.y, y.z];
     const mouth = { x: y.from.x + y.lean.x * y.end, y: y.from.y + y.lean.y * y.end }, corner = { x: mouth.x + y.lean.x * y.turn, y: mouth.y + y.lean.y * y.turn };
     put('fitting', y.f, 'fit', straight(at(y.from), at(mouth), cross(flatDir(y.lean), UP), UP, y.s));
-    put('fitting', y.elbow, 'fit', Array.from({ length: 7 }, (_, i) => {
+    if (y.turn) put('fitting', y.elbow, 'fit', Array.from({ length: 7 }, (_, i) => {
       const t = i / 6, mix = (a: number, b: number, c2: number) => (1 - t) ** 2 * a + 2 * t * (1 - t) * b + t * t * c2;
       const h: V3 = [y.lean.x * (1 - t) + y.out.x * t, y.lean.y * (1 - t) + y.out.y * t, 0], len = Math.hypot(h[0], h[1]);
       return { p: [mix(mouth.x, corner.x, y.to.x), mix(mouth.y, corner.y, y.to.y), y.z] as V3, right: cross([h[0] / len, h[1] / len, 0], UP), up: UP, s: y.s };
@@ -115,14 +115,17 @@ export function solids(p: Project, c: Calc): Part[] {
   for (const b of c.bends) {
     fill({ x: b.n.x, y: b.n.y }, b.inDir, true, b.z, b.r, b.s);
     fill({ x: b.n.x, y: b.n.y }, b.outDir, false, b.z, b.r, b.s);
-    const from = flatDir(b.inDir), to = flatDir(b.outDir);
+    const from = flatDir(b.inDir), out2 = flatDir(b.outDir);
+    const th = Math.acos(Math.min(1, Math.max(-1, b.inDir.x * b.outDir.x + b.inDir.y * b.outDir.y))), turns = Math.sign(cross(from, out2)[2]) || 1;
+    /* b.r is how far the elbow reaches back along each duct */
+    const to: V3 = [-from[1] * turns, from[0] * turns, 0], radius = b.r / Math.tan(th / 2);
     const start: V3 = [b.n.x - b.inDir.x * b.r, b.n.y - b.inDir.y * b.r, b.z];
     /* "across" is level and square to the heading all the way round the turn */
     const st = Array.from({ length: 9 }, (_, i) => {
-      const a = (i * Math.PI) / 16;
-      const heading: V3 = [from[0] * Math.cos(a) + to[0] * Math.sin(a), from[1] * Math.cos(a) + to[1] * Math.sin(a), 0];
-      const centre = add(start, to, b.r);
-      return { p: add(add(centre, to, -b.r * Math.cos(a)), from, b.r * Math.sin(a)), right: cross(heading, UP), up: UP, s: b.s };
+      const a = (i * th) / 8;
+      const way: V3 = [from[0] * Math.cos(a) + to[0] * Math.sin(a), from[1] * Math.cos(a) + to[1] * Math.sin(a), 0];
+      const centre = add(start, to, radius);
+      return { p: add(add(centre, to, -radius * Math.cos(a)), from, radius * Math.sin(a)), right: cross(way, UP), up: UP, s: b.s };
     });
     put('fitting', b.f, 'fit', st);
   }
