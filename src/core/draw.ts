@@ -1,6 +1,7 @@
 /* Drawings are lists of lines and text, painted to the screen or to a PDF. Ported from prototype.html. */
 import type { Calc } from './calc';
 import { blows, faceOf } from './calc';
+import { extent } from './edit';
 import type { Fitting, Pt2, Pt3 } from './fittings';
 import { inch, whole } from './format';
 import { SHEET_WIDTH, type Layout } from './nest';
@@ -105,8 +106,8 @@ export function fittingSheet(q: JobFitting & { b: Fitting }, p: Project, date: s
 }
 
 export function planSheet(p: Project, c: Calc, date: string): Op[] {
-  const o: Op[] = [], s = p.settings, k = Math.min(690 / s.length, 470 / s.width);
-  const X = (v: { x: number; y: number }): Pt2 => [396 - (s.length * k) / 2 + v.x * k, 290 - (s.width * k) / 2 + v.y * k];
+  const o: Op[] = [], s = p.settings, b = extent(p), k = Math.min(690 / (b.x1 - b.x0), 470 / (b.y1 - b.y0));
+  const X = (v: { x: number; y: number }): Pt2 => [396 + (v.x - (b.x0 + b.x1) / 2) * k, 290 + (v.y - (b.y0 + b.y1) / 2) * k];
   const box = (x: number, y: number, w: number, h: number) => [{ x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h }].map(X);
   const t = (text: string, v: { x: number; y: number }, dx: number, dy: number, sz = 7, r?: 1) => { const z = X(v); o.push({ t: text, x: z[0] + dx, y: z[1] + dy, sz, a: 'middle', r }); };
   p.rooms.forEach((r) => { o.push({ p: box(r.x, r.y, r.w, r.h), z: 1, s: 'room', f: 0.93 }); t(r.name, { x: r.x + r.w / 2, y: r.y }, 0, 11, 8); });

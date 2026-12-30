@@ -109,7 +109,8 @@ export function summarize(p: Project, c: Calc): Summary {
   if (stacked.length) say('Two of the same item sit on one spot, so its air is counted twice. Delete the extra one.', items(stacked));
   const outside = (q: { x: number; y: number }) => q.x < -0.01 || q.y < -0.01 || q.x > s.length + 0.01 || q.y > s.width + 0.01;
   const gone: Target[] = [
-    ...items(p.items.filter(outside)),
+    /* a fan outside the walls is where fans usually are */
+    ...items(p.items.filter((i) => i.type !== 'fan' && outside(i))),
     ...ducts(p.ducts.filter((d) => outside({ x: d.x1, y: d.y1 }) || outside({ x: d.x2, y: d.y2 })).map((d) => ({ duct: d.id }))),
     ...p.rooms.filter((q) => outside(q) || outside({ x: q.x + q.w, y: q.y + q.h })).map((q): Target => ({ kind: 'room', id: q.id })),
   ];
