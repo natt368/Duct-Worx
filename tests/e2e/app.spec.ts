@@ -682,3 +682,36 @@ test('sliding the outline keeps the building the same size', async ({ page }) =>
   await page.mouse.up();
   await expect(page.getByTestId('walls')).toContainText("94' × 50'");
 });
+
+test('draws a duct from the collector outlet straight into the 3D view', async ({ page }) => {
+  await page.goto('./#/dust');
+  await page.getByRole('button', { name: 'Try the example shop' }).click();
+  await expect(page.getByTestId('status')).toBeVisible();
+  await page.getByRole('button', { name: '3D', exact: true }).click();
+  await expect(page.getByTestId('view3d')).toBeVisible();
+  await page.getByRole('button', { name: 'Top' }).click();
+  await page.getByRole('button', { name: 'Draw duct' }).click();
+  await page.getByRole('button', { name: 'Outlet', exact: true }).click();
+  await page.getByLabel('Draw on').selectOption('floor');
+  await page.waitForTimeout(500);
+  const box = (await page.getByTestId('view3d').boundingBox())!;
+  const tap = (fx: number, fy: number) => page.mouse.click(box.x + box.width * fx, box.y + box.height * fy);
+  await tap(0.3, 0.75);
+  await expect(page.getByText('Now tap where the run goes')).toBeVisible();
+  await tap(0.7, 0.75);
+  /* drawing is over once the run is in */
+  await expect(page.getByLabel('Draw on')).toBeHidden();
+  await page.getByRole('button', { name: '2D', exact: true }).click();
+  await expect(page.getByTestId('status')).toBeVisible();
+});
+
+test('turns grid snapping off and back to the same step', async ({ page }) => {
+  await newProject(page, 'Snap');
+  await tool(page, 'Select');
+  const size = page.getByLabel('Snap', { exact: true }).first();
+  await size.selectOption('6');
+  await page.getByRole('button', { name: 'Grid snap on' }).click();
+  await expect(size).toHaveValue('0');
+  await page.getByRole('button', { name: 'Grid snap off' }).click();
+  await expect(size).toHaveValue('6');
+});

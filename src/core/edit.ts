@@ -152,11 +152,18 @@ export function exactEnd(a: XY, toward: XY, len: number): XY {
   return { x: quant(a.x + u.x * len), y: quant(a.y + u.y * len) };
 }
 
-/** New runs take the height of the duct they start from. */
-export const addDucts = (p: Project, segs: Seg[]): Project => {
-  const from = segs.length ? p.ducts.find((d) => onDuct({ x: segs[0].x1, y: segs[0].y1 }, d)) : undefined;
-  const z = from?.z;
-  return { ...p, ducts: [...p.ducts, ...segs.map((s) => ({ id: newId(), ...s, ...(z !== undefined && { z }) }))] };
+/**
+ * New runs take the height and the side of the duct they join. A run that touches a unit takes the side asked for,
+ * since both of the unit's connections meet there on the plan.
+ */
+export const addDucts = (p: Project, segs: Seg[], as: { z?: number; second?: boolean } = {}): Project => {
+  if (!segs.length) return p;
+  const first = { x: segs[0].x1, y: segs[0].y1 }, last = { x: segs[segs.length - 1].x2, y: segs[segs.length - 1].y2 };
+  const unit = (z: XY) => p.items.some((i) => i.type === 'unit' && key(i) === key(z));
+  const from = p.ducts.find((d) => onDuct(first, d)), joined = [first, last].filter((q) => !unit(q)).map((q) => p.ducts.find((d) => onDuct(q, d))).find(Boolean);
+  const z = as.z ?? from?.z;
+  const second = unit(first) || unit(last) ? as.second : joined ? joined.second : as.second;
+  return { ...p, ducts: [...p.ducts, ...segs.map((s) => ({ id: newId(), ...s, ...(z !== undefined && { z }), ...(second && { second: true as const }) }))] };
 };
 
 /** Nearest wall or room edge within reach, or the value itself. */

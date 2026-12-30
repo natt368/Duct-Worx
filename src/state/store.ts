@@ -22,6 +22,9 @@ interface State {
   tool: Tool;
   mode: '2d' | '3d';
   focus: { x: number; y: number; n: number } | null;
+  /** which of the unit's connections a new run goes on, and the height typed for it */
+  drawSecond: boolean;
+  drawZ: string;
   current: Current;
   draft: Draft;
   status: Status;
@@ -34,10 +37,10 @@ interface State {
 }
 
 export const useStore = create<State>((set, get) => ({
-  project: null, base: null, past: [], future: [], sel: null, tool: 'select', mode: '2d', focus: null, current: null,
+  project: null, base: null, past: [], future: [], sel: null, tool: 'select', mode: '2d', focus: null, current: null, drawSecond: false, drawZ: '',
   draft: { type: 's2r', name: '', qty: 1, par: std('s2r', { W: 20, H: 14, D: 14 }) },
   status: saver.status,
-  load: (p) => set({ project: p, base: p, past: [], future: [], sel: null, tool: 'select', mode: '2d', current: null, focus: null }),
+  load: (p) => set({ project: p, base: p, past: [], future: [], sel: null, tool: 'select', mode: '2d', current: null, focus: null, drawSecond: false, drawZ: '' }),
   preview: (p) => set({ project: p }),
   commit: (p) => {
     const { base, past } = get(), next = p ?? get().project;

@@ -9,6 +9,8 @@ export interface Edge {
   flows: number[]; used?: 1; to?: Node; s: Size; v: number; from: XY; end: XY; t0: number; t1: number;
   tr: { at: number; L: number; a: number; b: number; f: string }[];
   te?: { L: number; a: number; b: number; f: string };
+  /** on the unit's other connection */
+  second?: true;
   g: number; tight: boolean; net: number; poly: XY[]; mid: XY;
   /** duct centre height, ft, and pressure lost in any riser at its start */
   z: number; loss: number;
@@ -100,6 +102,7 @@ export function blows(p: Project, i: Item): XY {
     /* along the duct that leaves it; a dust collector pulls the other way */
     const flip = p.settings.system === 'dust' ? -1 : 1;
     for (const d of p.ducts) {
+      if (d.second) continue;
       const [a, b] = ductEnds(d), far = a.x === i.x && a.y === i.y ? b : b.x === i.x && b.y === i.y ? a : null;
       if (far) { const h = heading(i, far); return { x: flip * h.x || 0, y: flip * h.y || 0 }; }
     }
@@ -110,7 +113,43 @@ export function blows(p: Project, i: Item): XY {
   return { x: [1, 0, -1, 0][k], y: [0, 1, 0, -1][k] };
 }
 
+/**
+ * A unit has two connections. Each side is worked out on its own, because no air passes from one duct run to the other
+ * except through the unit: the usual one (outlets or machines) and the second (a collector's discharge, a makeup unit's
+ * intake), where all of the unit's air goes to the open end.
+ */
 export function calc(p: Project): Calc {
+  const units = p.items.filter((i) => i.type === 'unit');
+  const atUnit = (z: XY) => units.some((u) => key(u) === key(z));
+  const second = p.ducts.filter((d) => d.second);
+  if (!second.length || !second.some((d) => ductEnds(d).some(atUnit))) return one(p, false);
+  const a = one({ ...p, ducts: p.ducts.filter((d) => !d.second) }, false);
+  const fed = units.filter((u) => second.some((d) => ductEnds(d).some((z) => key(z) === key(u))));
+  const open: XY[] = second.flatMap(ductEnds).filter((z) => !atUnit(z) && second.filter((d) => onDuct(z, d)).length === 1);
+  const air = fed.reduce((s, u) => s + u.cfm, 0) / (open.length || 1);
+  const b = one({
+    ...p,
+    settings: { ...p.settings, running: 1e6 },
+    ducts: second.map((d) => ({ ...d, size: d.size ?? fed.find((u) => u.out && parseSize(u.out))?.out })),
+    items: [
+      ...fed.map((u) => ({ ...u, open: u.out })),
+      ...open.map((z, i) => ({ id: 'open' + i, type: 'out' as const, x: z.x, y: z.y, cfm: air, name: '' })),
+    ],
+  }, true);
+  b.E.forEach((e) => (e.second = true));
+  const F = { ...a.F };
+  for (const [name, f] of Object.entries(b.F)) F[name] = F[name] ? { ...F[name], qty: F[name].qty + f.qty } : f;
+  const counts = { ...a.counts };
+  for (const [name, n] of Object.entries(b.counts)) counts[name] = (counts[name] ?? 0) + n;
+  const join = <T>(x: T[], y: T[]) => [...x, ...y];
+  return {
+    E: join(a.E, b.E), N: { ...b.N, ...a.N }, F, counts, shapes: join(a.shapes, b.shapes), loop: a.loop || b.loop, worst: a.worst + b.worst,
+    risers: join(a.risers, b.risers), bends: join(a.bends, b.bends), stubs: join(a.stubs, b.stubs), wyes: join(a.wyes, b.wyes),
+    extra: join(a.extra, b.extra), plainTees: join(a.plainTees, b.plainTees), skewed: join(a.skewed, b.skewed), kinks: join(a.kinks, b.kinks),
+  };
+}
+
+function one(p: Project, second: boolean): Calc {
   const set = p.settings;
   const pts: XY[] = [...p.ducts.flatMap(ductEnds), ...p.items.filter((i) => i.type !== 'fan')];
   const N: Record<string, Node> = {}, E: Edge[] = [], seen: Record<string, 1> = {};
@@ -377,7 +416,7 @@ export function calc(p: Project): Calc {
   }
 
   /* a blast gate at every machine */
-  if (dust) for (const i of p.items) {
+  if (dust && !second) for (const i of p.items) {
     const n = i.type === 'out' ? N[key(i)] : undefined;
     if (n?.hit && n.inn) add(`Blast gate, ${(portPast(n) ?? n.inn.s).t}`);
   }
