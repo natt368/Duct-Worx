@@ -1,3 +1,4 @@
+import { DUST_SAFETY } from '../core/safety';
 import { useMemo, useState } from 'react';
 import { calc } from '../core/calc';
 import { metalSheet } from '../core/draw';
@@ -48,10 +49,10 @@ export function Materials({ onSettings }: { onSettings: () => void }) {
       <section>
         <h2>Sheet metal</h2>
         <SheetMetalNote onSettings={onSettings} />
-        <h2>Heat for the makeup air</h2>
+        <h2>{project.settings.system === 'dust' ? 'Choosing the collector' : 'Heat for the makeup air'}</h2>
         <p>{sum.heat}</p>
         <h2>What the numbers assume</h2>
-        <p>Duct sizes use the standard friction formula for galvanized steel at sea level, then go up to the next stock size. Pressure covers duct, elbows and tees only. Losses for turns are estimates. Add grilles, filters, louvre and hood from their data sheets.</p>
+        <p>{project.settings.system === 'dust' ? `Duct is the largest stock round that keeps chips moving, sized for the biggest machines running at once. A branch to one machine matches its port. ${DUST_SAFETY}` : 'Duct sizes use the standard friction formula for galvanized steel at sea level, then go up to the next stock size.'} Pressure covers duct, elbows and branches only. Losses for turns are estimates. Add grilles, filters, louvre and hood from their data sheets.</p>
         <p>Straight duct is measured from the plan with fittings taken off. Drops and risers are added from the heights you set. Weights leave out seams on straight duct, flanges, hangers and waste.</p>
         <p>Patterns are to finished inside size. {project.settings.bendOn ? 'They allow for metal thickness and bends.' : 'They ignore metal thickness and bend allowance, which you can switch on in Settings.'}</p>
       </section>

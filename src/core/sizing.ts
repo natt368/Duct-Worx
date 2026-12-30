@@ -24,6 +24,12 @@ export function parseSize(s: unknown): Size | null {
   return m[2] ? rect(+m[1], +m[2]) : round(+m[1]);
 }
 
+/** Dust duct: the largest stock round that still moves the air fast enough to carry chips. */
+export function dustSize(cfm: number, minFpm: number): Size {
+  const most = Math.sqrt((cfm * 576) / (Math.PI * minFpm));
+  return round([...STOCK].reverse().find((d) => d <= most + 0.05) ?? STOCK[0]);
+}
+
 export function sizeFor(cfm: number, s: Pick<Settings, 'shape' | 'friction' | 'maxVelocity' | 'maxDuctHeight'> & { shape: Shape }): Size {
   if (!cfm) return s.shape === 'rect' ? rect(6, 6) : round(4);
   const need = ((0.109136 * cfm ** 1.9) / s.friction) ** (1 / 5.02), ar = cfm / s.maxVelocity;

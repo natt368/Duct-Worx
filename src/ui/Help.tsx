@@ -6,7 +6,9 @@ export function Help() {
       <h1>Help</h1>
       <p className="notice">{SAFETY} {TEST_PIECE}</p>
       <p><a className="button" href={import.meta.env.BASE_URL + 'manual.html'} target="_blank" rel="noopener">Open the user manual (with pictures)</a></p>
-      <h3>Laying out a job</h3>
+      <h3>Dust collection</h3>
+      <p>Pick Dust collection on the first page. Place the Collector, draw duct from it, then tap each Machine and check its airflow and port size. Under Settings, say how many machines run at once.</p>
+      <h3>Laying out a makeup air job</h3>
       <ol>
         <li>Place the makeup air unit.</li>
         <li>Choose Duct and drag from the unit to where the air should go. Type a length and press Enter for an exact run.</li>

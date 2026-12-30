@@ -22,9 +22,10 @@ export function BottomBar() {
     if (at) useStore.setState({ sel: t, tool: 'select', focus: { x: at.x, y: at.y, n: turn + 1 } });
     if (!location.hash.match(/^#\/p\/[^/]+$/)) location.hash = `#/p/${project.id}`;
   };
+  const dust = project.settings.system === 'dust';
   const nums: [string, string][] = [
-    [whole(sum.delivered) + ' CFM', 'makeup air'],
-    [whole(sum.exhaust) + ' CFM', 'exhaust'],
+    [whole(sum.delivered) + ' CFM', dust ? 'needed at once' : 'makeup air'],
+    dust ? [whole(sum.unit) + ' CFM', 'collector'] : [whole(sum.exhaust) + ' CFM', 'exhaust'],
     [whole(sum.ductLength) + ' ft', 'straight duct'],
     [sum.worst.toFixed(2) + '" w.g.', 'worst pressure'],
   ];

@@ -281,7 +281,7 @@ export default function View3D({ onLost }: { onLost: () => void }) {
         })}
         {/* which way each unit and fan blows: above the unit, beside the fan */}
         {show.arrows && project.items.filter((i) => i.type !== 'out').map((i) => {
-          const way = blows(project, i), roof = !way.x && !way.y, unit = i.type === 'unit', out = unit ? 4 : 2.4;
+          const way = blows(project, i), roof = !way.x && !way.y, unit = i.type === 'unit', out = unit ? (project.settings.system === 'dust' ? -4 : 4) : 2.4;
           const at = v3(i.x + way.x * out, i.y + way.y * out, heightOf(i) + (roof ? 2 : unit ? 2.8 : 0));
           return <Arrow key={'flow' + i.id} at={at} to={roof ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(way.x, 0, way.y)} length={3.6} color={unit ? col.ink : col.fan} />;
         })}
@@ -289,7 +289,7 @@ export default function View3D({ onLost }: { onLost: () => void }) {
           const d = new THREE.Vector3(Math.sign(e.end.x - e.from.x), 0, Math.sign(e.end.y - e.from.y));
           /* past the middle, clear of the size label */
           const on = e.net * 0.28, at = v3(e.mid.x + d.x * on, e.mid.y + d.z * on, e.z + (e.s.h ?? e.s.w) / 24 + 0.55);
-          return <Arrow key={i} at={at} to={d} length={2.6} color={col.ink} />;
+          return <Arrow key={i} at={at} to={project.settings.system === 'dust' ? d.clone().negate() : d} length={2.6} color={col.ink} />;
         })}
       </Canvas>
       <div className="tags" ref={layer} aria-hidden="true">{tags.map((g) => <span key={g.key}>{g.text}</span>)}</div>

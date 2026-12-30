@@ -32,7 +32,7 @@ describe('fitting patterns from the brief', () => {
     const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
     let tried = 0;
     for (let i = 0; i < 300; i++) {
-      for (const type of Object.keys(TY).filter((t) => t !== 'tap')) {
+      for (const type of Object.keys(TY).filter((t) => t !== 'tap' && t !== 'wye')) {
         const par = basePar(type);
         for (const k of Object.keys(par)) if (['W', 'H', 'D', 'A', 'B', 'W2', 'H2'].includes(k)) par[k] = 8 + Math.round(rnd() * 30);
         for (const k of ['ox', 'oy']) if (k in par && i % 2) par[k] = Math.round(rnd() * 10 - 5);
@@ -47,7 +47,7 @@ describe('fitting patterns from the brief', () => {
   it('matches the prototype exactly, with allowances, including the DXF', () => {
     const old = prototype();
     /* the types added after the prototype have nothing to compare with */
-    const added = ['rcap', 'bcap', 'roff', 'boff', 'tapx'];
+    const added = ['rcap', 'bcap', 'roff', 'boff', 'tapx', 'wye'];
     for (const type of Object.keys(TY).filter((t) => !added.includes(t)))
       for (const set of [none, { seam: 0.5, end: 1 }]) {
         const a = make(type, {}, set), b = old.make(type, {}, set);

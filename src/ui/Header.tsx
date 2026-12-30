@@ -2,15 +2,15 @@ import type { ReactNode } from 'react';
 import { Icon } from './Icon';
 
 /** The same bar on every screen: name on the left, then where you are, then actions with Help always last. */
-export function Header({ home, help = '#/help', onHelp, children, actions, below }: {
-  home?: boolean; help?: string; onHelp?: boolean; children?: ReactNode; actions?: ReactNode; below?: ReactNode;
+export function Header({ home, back = '#/', help = '#/help', onHelp, children, actions, below }: {
+  home?: boolean; back?: string; help?: string; onHelp?: boolean; children?: ReactNode; actions?: ReactNode; below?: ReactNode;
 }) {
   return (
     <header className="top">
       <div className="bar">
         {home ? <h1 className="brand">DUCT WORX</h1> : <a className="brand" href="#/" title="Back to your projects">DUCT WORX</a>}
         <div className="where">
-          {!home && <a className="back" href="#/">‹ Projects</a>}
+          {!home && <a className="back" href={back}>‹ Projects</a>}
           {children}
         </div>
         <div className="actions">

@@ -101,6 +101,17 @@ export function solids(p: Project, c: Calc): Part[] {
     if (len > 0.01) put('duct', q.duct, 'duct', straight(at(0), at(len), right, UP, q.s));
     if (q.cap) put('duct', q.duct, 'duct', straight(at(len), at(len), right, UP, q.s, { ...q.s, w: 0, ...(q.s.h && { h: 0 }) }));
   }
+  /* each Y: the angled leg, then its elbow swinging round to the branch */
+  for (const y of c.wyes) {
+    const at = (q: XY): V3 => [q.x, q.y, y.z];
+    const mouth = { x: y.from.x + y.lean.x * y.end, y: y.from.y + y.lean.y * y.end }, corner = { x: mouth.x + y.lean.x * y.turn, y: mouth.y + y.lean.y * y.turn };
+    put('fitting', y.f, 'fit', straight(at(y.from), at(mouth), cross(flatDir(y.lean), UP), UP, y.s));
+    put('fitting', y.elbow, 'fit', Array.from({ length: 7 }, (_, i) => {
+      const t = i / 6, mix = (a: number, b: number, c2: number) => (1 - t) ** 2 * a + 2 * t * (1 - t) * b + t * t * c2;
+      const h: V3 = [y.lean.x * (1 - t) + y.out.x * t, y.lean.y * (1 - t) + y.out.y * t, 0], len = Math.hypot(h[0], h[1]);
+      return { p: [mix(mouth.x, corner.x, y.to.x), mix(mouth.y, corner.y, y.to.y), y.z] as V3, right: cross([h[0] / len, h[1] / len, 0], UP), up: UP, s: y.s };
+    }));
+  }
   for (const b of c.bends) {
     fill({ x: b.n.x, y: b.n.y }, b.inDir, true, b.z, b.r, b.s);
     fill({ x: b.n.x, y: b.n.y }, b.outDir, false, b.z, b.r, b.s);

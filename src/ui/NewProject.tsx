@@ -1,14 +1,16 @@
 import { useState } from 'react';
 import { DEFAULTS, LIMITS, newProject, writeProject } from '../core/schema';
-import type { Shape } from '../core/types';
+import { DUST, type Shape } from '../core/types';
+import { DUST_SAFETY } from '../core/safety';
 import { saver, useStore } from '../state/store';
 import { folderSupported, pickFolder } from './files';
 import { importText } from '../storage/library';
 import { Screen } from './Header';
-import { go } from './Home';
+import { SYSTEM_NAME, go, type System } from './Home';
 import { SHAPES } from './Settings';
 
-export function NewProject() {
+export function NewProject({ system }: { system: System }) {
+  const dust = system === 'dust';
   const { status } = useStore();
   const [name, setName] = useState('');
   const [customer, setCustomer] = useState('');
@@ -19,7 +21,7 @@ export function NewProject() {
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      const p = newProject(name.trim(), { length: +size.length, width: +size.width, wallHeight: +size.wallHeight, shape }, customer.trim());
+      const p = newProject(name.trim(), { length: +size.length, width: +size.width, wallHeight: +size.wallHeight, shape, ...(dust && DUST) }, customer.trim());
       go(await importText(writeProject(p), name));
     } catch (x) { setError('Could not create the project: ' + (x as Error).message); }
   };
@@ -28,16 +30,17 @@ export function NewProject() {
   );
   return (
     <Screen>
-      <h1>New project</h1>
+      <h1>New {SYSTEM_NAME[system].toLowerCase()} project</h1>
       {error && <p className="banner" role="alert">{error}</p>}
       <form className="new" onSubmit={create}>
         <label className="field">Project name<input required autoFocus maxLength={60} pattern=".*\S.*" value={name} onChange={(e) => setName(e.target.value)} /></label>
         <label className="field">Customer or site (optional)<input maxLength={100} value={customer} onChange={(e) => setCustomer(e.target.value)} /></label>
+        {dust && <p className="mut">{DUST_SAFETY}</p>}
         <h3>Building</h3>
         <div className="three">{dim('length', 'Length, ft')}{dim('width', 'Width, ft')}{dim('wallHeight', 'Wall height, ft')}</div>
-        <label className="field">Duct shape
+        {!dust && <label className="field">Duct shape
           <select value={shape} onChange={(e) => setShape(e.target.value as Shape)}>{SHAPES.map(([v, n]) => <option key={v} value={v}>{n}</option>)}</select>
-        </label>
+        </label>}
         <p>
           <b>Saves to: </b>
           {status.folderName && !status.needsReconnect ? `the folder "${status.folderName}", and this browser` : 'this browser'}
