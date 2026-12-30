@@ -166,7 +166,7 @@ export function Plan() {
     return () => removeEventListener('keydown', onKey);
   }, [draw]);
   useEffect(() => {
-    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { cancelDraw(); if (drag.current) { drag.current = null; useStore.getState().cancel(); } } };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') { cancelDraw(); if (drag.current) { if (drag.current.t === 'walls') setView(drag.current.view); drag.current = null; useStore.getState().cancel(); } } };
     addEventListener('keydown', esc);
     return () => removeEventListener('keydown', esc);
   }, []);
@@ -177,7 +177,7 @@ export function Plan() {
     pointers.current.set(e.pointerId, q);
     (document.activeElement as HTMLElement | null)?.blur?.();
     box.current?.closest<HTMLElement>('.plan')?.focus({ preventScroll: true });
-    if (pointers.current.size === 2) { if (drag.current?.t === 'move' || drag.current?.t === 'end' || drag.current?.t === 'walls') useStore.getState().cancel(); drag.current = { t: 'pinch' }; cancelDraw(); return; }
+    if (pointers.current.size === 2) { if (drag.current?.t === 'move' || drag.current?.t === 'end' || drag.current?.t === 'walls') { if (drag.current.t === 'walls') setView(drag.current.view); useStore.getState().cancel(); } drag.current = { t: 'pinch' }; cancelDraw(); return; }
     if (e.button === 1) { drag.current = { t: 'pan', sx: q.x, sy: q.y, view: v }; return; }
     if (e.button) return;
     const st = useStore.getState();
@@ -221,7 +221,12 @@ export function Plan() {
       useStore.setState({ sel: { kind: 'opening', id }, tool: 'select' });
       return;
     }
-    const t = e.target as SVGElement;
+    let t = e.target as SVGElement;
+    /* the wall handles give way to anything else under the pointer: a handle, a door, a duct or a machine */
+    if (t.getAttribute('data-b')) {
+      const under = document.elementsFromPoint(e.clientX, e.clientY).find((x) => x.matches('[data-h],[data-c]') || !['room', null, undefined].includes(x.closest('[data-k]')?.getAttribute('data-k')));
+      if (under) t = under as SVGElement;
+    }
     const f = t.getAttribute('data-f');
     if (f) { useStore.setState({ sel: { kind: 'fitting', id: f } }); return; }
     const end = t.getAttribute('data-h');
@@ -230,10 +235,8 @@ export function Plan() {
     if (corner != null && sel?.kind === 'room') { drag.current = { t: 'corner', id: sel.id, corner: +corner, from: project }; return; }
     /* the black outline of the building: a square resizes it, the line itself slides it over the picture */
     const side = t.getAttribute('data-b');
-    /* a door, duct or machine lying on the wall line is still picked first */
-    const under = side === 'move' ? document.elementsFromPoint(e.clientX, e.clientY).map((x) => x.closest('[data-k]')).find(Boolean) : undefined;
-    if (side && !under) { useStore.setState({ sel: null }); drag.current = { t: 'walls', side, sx: q.x, sy: q.y, view: { x: v.x, y: v.y, k: v.k }, from: project, moved: false }; return; }
-    const hit = under ?? t.closest('[data-k]');
+    if (side) { useStore.setState({ sel: null }); drag.current = { t: 'walls', side, sx: q.x, sy: q.y, view: { x: v.x, y: v.y, k: v.k }, from: project, moved: false }; return; }
+    const hit = t.closest('[data-k]');
     if (!hit) { useStore.setState({ sel: null }); drag.current = { t: 'pan', sx: q.x, sy: q.y, view: v }; return; }
     const ref = { kind: hit.getAttribute('data-k') as Ref['kind'], id: hit.getAttribute('data-id')! };
     useStore.setState({ sel: ref });
@@ -268,13 +271,14 @@ export function Plan() {
       st.preview(move(d.from, d.ref, dx, dy, reach));
     } else if (d.t === 'walls') {
       const dx = (q.x - d.sx) / d.view.k, dy = (q.y - d.sy) / d.view.k;
-      if (!d.moved && Math.hypot(q.x - d.sx, q.y - d.sy) < 4) return;
+      if (!d.moved && Math.hypot(q.x - d.sx, q.y - d.sy) < (d.side === 'move' ? 8 : 4)) return;
       d.moved = true;
       const { length: L, width: W } = d.from.settings, all = d.side === 'move';
       /* walls land on whole inches at the coarsest, so sizes read cleanly */
       const at = (z: number) => snapValue(z, Math.max(1, d.from.settings.snap));
+      /* sliding moves both walls by the same step, so the size cannot change */
       const next = resizeBuilding(d.from, all || d.side.includes('w') ? at(dx) : 0, all || d.side.includes('n') ? at(dy) : 0,
-        all || d.side.includes('e') ? at(L + dx) : L, all || d.side.includes('s') ? at(W + dy) : W);
+        all ? L + at(dx) : d.side.includes('e') ? at(L + dx) : L, all ? W + at(dy) : d.side.includes('s') ? at(W + dy) : W);
       st.preview(next.p);
       /* the picture and everything drawn stay still on the screen */
       setView({ k: d.view.k, x: d.view.x - next.left, y: d.view.y - next.top });

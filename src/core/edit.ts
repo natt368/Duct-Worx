@@ -88,6 +88,8 @@ export function newRun(p: Project, a: XY, b: XY): Seg[] {
     if (!e.used || e.duct !== d.id || !e.s.r) continue;
     const u = heading(e.from, e.end), along = (to.x - d.x1) * u.x + (to.y - d.y1) * u.y, off = Math.abs((to.x - d.x1) * u.y - (to.y - d.y1) * u.x);
     const at = { x: quant(d.x1 + u.x * (along - off)), y: quant(d.y1 + u.y * (along - off)) };
+    /* never onto the collector itself, where there is no main to put a Y in */
+    if (p.items.some((i) => i.type === 'unit' && Math.hypot(i.x - at.x, i.y - at.y) < 1.5)) continue;
     if (off > 0.5 && onDuct(at, { x1: e.from.x, y1: e.from.y, x2: e.end.x, y2: e.end.y }) && !ductEnds(d).some((z) => Math.hypot(z.x - at.x, z.y - at.y) < 0.5)) return [seg(at, to)];
   }
   return [seg(a, b)];
@@ -190,40 +192,44 @@ export function move(from: Project, ref: Ref, dx: number, dy: number, reach: num
 /** A branch or machine that met a slanted duct partway along still meets it after either one has moved. */
 function rejoin(from: Project, p: Project): Project {
   const now = (id: string) => p.ducts.find((d) => d.id === id);
-  for (const host of from.ducts) {
-    const next = now(host.id);
-    if (!next) continue;
-    const moved = [host.x1, host.y1, host.x2, host.y2].join() !== [next.x1, next.y1, next.x2, next.y2].join();
-    const mid = (z: XY) => onDuct(z, host) && !ductEnds(host).some((e) => key(e) === key(z));
-    /* where a point that was on the old line belongs on the new one */
-    const onNew = (z: XY): XY => {
-      const t = Math.hypot(z.x - host.x1, z.y - host.y1) / Math.hypot(host.x2 - host.x1, host.y2 - host.y1);
-      return { x: quant(next.x1 + (next.x2 - next.x1) * t), y: quant(next.y1 + (next.y2 - next.y1) * t) };
-    };
-    for (const old of from.ducts) {
-      const d = now(old.id);
-      if (old.id === host.id || !d || !(slanted(host) || slanted(old))) continue;
-      ductEnds(old).forEach((z, k) => {
-        if (!mid(z)) return;
-        const end = ductEnds(d)[k], other = ductEnds(d)[1 - k];
-        if (onDuct(end, next)) return;
-        let to = onNew(z);
-        if (!moved) {
-          /* the main stayed put: run the branch along its own line until it meets the main again */
-          const den = (end.x - other.x) * (next.y2 - next.y1) - (end.y - other.y) * (next.x2 - next.x1);
+  const spot = (d: Duct) => [d.x1, d.y1, d.x2, d.y2].join();
+  /* putting a branch back can move what hangs on the branch, so go round until nothing changes */
+  for (let pass = 0; pass < 5; pass++) {
+    const before = p.ducts.map(spot).join(';');
+    for (const host of from.ducts) {
+      const next = now(host.id);
+      if (!next) continue;
+      const moved = spot(host) !== spot(next);
+      const mid = (z: XY) => onDuct(z, host) && !ductEnds(host).some((e) => key(e) === key(z));
+      /* where a point that was on the old line belongs on the new one */
+      const onNew = (z: XY): XY => {
+        const t = Math.hypot(z.x - host.x1, z.y - host.y1) / Math.hypot(host.x2 - host.x1, host.y2 - host.y1);
+        return { x: quant(next.x1 + (next.x2 - next.x1) * t), y: quant(next.y1 + (next.y2 - next.y1) * t) };
+      };
+      for (const old of from.ducts) {
+        const d = now(old.id);
+        if (old.id === host.id || !d || !(slanted(host) || slanted(old) || slanted(next) || slanted(d))) continue;
+        ductEnds(old).forEach((z, k) => {
+          if (!mid(z)) return;
+          const end = ductEnds(d)[k], other = ductEnds(d)[1 - k];
+          /* an angled branch keeps its angle: it meets the main wherever its own line now crosses it */
+          const along = slanted(old) ? { x: ductEnds(old)[k].x - ductEnds(old)[1 - k].x, y: ductEnds(old)[k].y - ductEnds(old)[1 - k].y } : { x: end.x - other.x, y: end.y - other.y };
+          if (!slanted(old) && onDuct(end, next)) return;
+          const den = along.x * (next.y2 - next.y1) - along.y * (next.x2 - next.x1);
           const t = den ? ((next.x1 - other.x) * (next.y2 - next.y1) - (next.y1 - other.y) * (next.x2 - next.x1)) / den : -1;
-          const hit = { x: quant(other.x + (end.x - other.x) * t), y: quant(other.y + (end.y - other.y) * t) };
-          if (t > 0 && onDuct(hit, next)) to = hit;
-        }
-        d[`x${k ? 2 : 1}`] = to.x;
-        d[`y${k ? 2 : 1}`] = to.y;
-      });
-    }
-    if (moved && slanted(host))
-      for (const i of p.items) {
-        const was = from.items.find((o) => o.id === i.id);
-        if (was && i.type !== 'fan' && mid(was) && !onDuct(i, next)) Object.assign(i, onNew(was));
+          const hit = { x: quant(other.x + along.x * t), y: quant(other.y + along.y * t) };
+          const to = t > 0 && onDuct(hit, next) && (slanted(old) || !moved) ? hit : onDuct(end, next) ? end : onNew(z);
+          d[`x${k ? 2 : 1}`] = to.x;
+          d[`y${k ? 2 : 1}`] = to.y;
+        });
       }
+      if (moved && (slanted(host) || slanted(next)))
+        for (const i of p.items) {
+          const was = from.items.find((o) => o.id === i.id);
+          if (was && i.type !== 'fan' && mid(was) && !onDuct(i, next)) Object.assign(i, onNew(was));
+        }
+    }
+    if (p.ducts.map(spot).join(';') === before) break;
   }
   return p;
 }

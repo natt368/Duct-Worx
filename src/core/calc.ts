@@ -39,6 +39,8 @@ export interface Calc {
   plainTees: string[];
   /** angled branches that only have a square (90°) pattern */
   skewed: string[];
+  /** small bends in a main at a branch, which get no elbow */
+  kinks: { duct: string; deg: number }[];
   stubs: Stub[];
   risers: Riser[];
   bends: Bend[];
@@ -188,7 +190,7 @@ export function calc(p: Project): Calc {
   const cap = (s: Size) => (s.r ? put('rcap', { D: s.w }, `Round end cap, ${s.t}`) : put('bcap', { W: s.w, H: s.h! }, `Square end cap, ${s.t}`));
   const dir = (e: Edge): XY => heading(e.from, e.end);
   const bend = (a: Edge, b: Edge) => angleBetween(dir(a), dir(b));
-  const skewed: string[] = [];
+  const skewed: string[] = [], kinks: Calc['kinks'] = [];
   const open: Record<string, Size> = {};
   for (const i of p.items)
     if (i.open && i.type !== 'fan') { const o = parseSize(i.open); if (o) open[key(i)] = o; }
@@ -287,7 +289,10 @@ export function calc(p: Project): Calc {
       later.push({ n, e, c, rc, f: q.label });
       continue;
     }
-    const st = k.find((c) => bend(e, c) <= STRAIGHT), br = k.filter((c) => c !== st);
+    /* the straightest way on is the main, even if it kinks a little here */
+    const on = k.length > 1 ? [...k].sort((a, b) => bend(e, a) - bend(e, b))[0] : k[0];
+    const st = on && bend(e, on) <= 15 ? on : undefined, br = k.filter((c) => c !== st);
+    if (st && bend(e, st) > STRAIGHT) kinks.push({ duct: st.duct, deg: bend(e, st) });
     const isY = (c: Edge) => set.branch === 'wye' && !!e.s.r && !!c.s.r && !differs(c.z, e.z) && bend(e, c) < 170 && bend(e, c) > 10;
     const tees = br.filter((c) => !isY(c)), ys = br.filter(isY);
     /* a saddle leaning back is the same pattern turned round; one flatter than 30° has no pattern and says so */
@@ -338,7 +343,8 @@ export function calc(p: Project): Calc {
     });
     before = Math.max(0, before);
     /* a Y body that ends before the joint leaves a short length of main that still has to be made */
-    if (after !== undefined && after < 0 && !tees.length) extra.push({ s: e.s, len: -after, duct: e.duct });
+    /* past the Y's inlet the duct is already the smaller size */
+    if (after !== undefined && after < 0 && !tees.length) extra.push({ s: redLen && st ? st.s : e.s, len: -after, duct: e.duct });
     /* and a body that starts past the joint leaves main between the joint and itself */
     if (first !== undefined && first > 0 && !tees.length) extra.push({ s: e.s, len: first, duct: e.duct });
     m = Math.max(m, after ?? 0, 0);
@@ -415,5 +421,5 @@ export function calc(p: Project): Calc {
     shapes.push({ f, p: [...arc(mid + w), ...arc(Math.max(0, mid - w), 1)] });
     bends.push({ n: { x: n.x, y: n.y }, inDir: u, outDir: v, r: r1, s: e.s, z: e.z, f, duct: e.duct });
   }
-  return { E, N, counts, F, shapes, loop, worst, risers, bends, stubs, wyes, extra, plainTees, skewed };
+  return { E, N, counts, F, shapes, loop, worst, risers, bends, stubs, wyes, extra, plainTees, skewed, kinks };
 }

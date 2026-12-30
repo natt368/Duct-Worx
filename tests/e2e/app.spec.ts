@@ -671,3 +671,14 @@ test('opens the example dust shop', async ({ page }) => {
   await expect(page.getByTestId('status')).toBeVisible();
   await expect(page.getByText('1,200 CFM collector')).toBeVisible();
 });
+
+test('sliding the outline keeps the building the same size', async ({ page }) => {
+  await newProject(page, 'Slide');
+  await tool(page, 'Select');
+  const n = (await page.getByTestId('wall-n').boundingBox())!;
+  await page.mouse.move(n.x + 80, n.y + n.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(n.x + 110, n.y + 40, { steps: 5 });
+  await page.mouse.up();
+  await expect(page.getByTestId('walls')).toContainText("94' × 50'");
+});
