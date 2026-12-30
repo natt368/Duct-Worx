@@ -1,7 +1,7 @@
 /* Airflow, ported from prototype.html: split ducts at every joint, walk out from the unit, add up the outlets. */
 import { std } from './fittings';
 import { LOSS, friction, parseSize, sizeFor, velocityPressure, type Size } from './sizing';
-import type { Duct, Item, Params, Project } from './types';
+import type { Duct, Heading, Item, Params, Project } from './types';
 
 export interface XY { x: number; y: number }
 export interface Edge {
@@ -52,6 +52,12 @@ export const ductEnds = (d: Pick<Duct, 'x1' | 'y1' | 'x2' | 'y2'>): [XY, XY] => 
 export function faceOf(i: { open?: string }): { w: number; d: number; round: boolean } | null {
   const s = i.open ? parseSize(i.open) : null;
   return s && { w: s.w / 12, d: (s.h ?? s.w) / 12, round: !!s.r };
+}
+
+/** The heading that blows the other way. A roof fan has none. */
+export function reversed(p: Project, i: Item): Heading | null {
+  const w = blows(p, i);
+  return w.x > 0 ? 'left' : w.x < 0 ? 'right' : w.y > 0 ? 'up' : w.y < 0 ? 'down' : null;
 }
 
 /** Which way a unit or fan blows, as a step on the plan. 0, 0 means straight out through the roof. */

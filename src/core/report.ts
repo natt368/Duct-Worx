@@ -103,7 +103,7 @@ export function summarize(p: Project, c: Calc): Summary {
   if (fast.length) say(`${fast.length} section${many(fast.length, ' runs', 's run')} faster than ${whole(s.maxVelocity)} ft/min, up to ${whole(Math.max(...fast.map((e) => e.v)))}. Use a bigger size.`, ducts(fast));
   const tight = c.E.filter((e) => e.tight);
   if (tight.length) say(`${tight.length} section${many(tight.length, ' is', 's are')} too short for the fittings on ${many(tight.length, 'it', 'them')}. Lengthen the run, or shorten the fitting in Fittings.`, ducts(tight));
-  const badOpen = p.items.filter((i) => i.open && !parseSize(i.open));
+  const badOpen = p.items.filter((i) => (i.open && !parseSize(i.open)) || (i.out && !parseSize(i.out)));
   if (badOpen.length) say('An opening size could not be read. Type it like 14 or 20x12.', items(badOpen));
   const stacked = p.items.filter((i, n) => p.items.some((j, m) => m < n && j.type === i.type && Math.hypot(i.x - j.x, i.y - j.y) < 0.5));
   if (stacked.length) say('Two of the same item sit on one spot, so its air is counted twice. Delete the extra one.', items(stacked));

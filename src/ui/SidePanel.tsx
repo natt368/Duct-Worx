@@ -1,5 +1,5 @@
 import { useMemo, type ReactNode } from 'react';
-import { calc } from '../core/calc';
+import { calc, reversed } from '../core/calc';
 import { remove, splitAir } from '../core/edit';
 import { whole } from '../core/format';
 import { roomAir } from '../core/report';
@@ -85,6 +85,12 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
       <Panel key={o.id} onClose={onClose} title={ITEM_NAME[o.type]}>
         {num<Item>('items', o, 'cfm', 'Airflow, CFM')}
         {o.type !== 'fan' && str<Item>('items', o, 'open', o.type === 'unit' ? 'Unit opening, in (14 or 20x12)' : 'Outlet size, in (24x12 or 14)', 'Same as the duct', sizeCheck)}
+        {o.type === 'fan' && (
+          <>
+            {str<Item>('items', o, 'open', 'Inlet opening, in (24x24 or 18)', 'Not set', sizeCheck)}
+            {str<Item>('items', o, 'out', 'Outlet opening, in (24x24 or 18)', 'Not set', sizeCheck)}
+          </>
+        )}
         {o.type !== 'out' && (
           <>
             <label className="field">Air blows
@@ -97,6 +103,7 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
                 {o.type === 'fan' && <option value="roof">Up through the roof</option>}
               </select>
             </label>
+            {reversed(project, o) && <p><button onClick={() => commit(patch<Item>('items', o.id, { dir: reversed(project, o)! }))}>Reverse airflow</button></p>}
             <p className="mut">This turns the arrow on the drawings. It does not move any duct or change the sizes.</p>
           </>
         )}

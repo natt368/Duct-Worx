@@ -43,7 +43,7 @@ const projectSchema = z.object({
   openings: z.array(z.object({ id, name: text, x: coord, y: coord, width: num.positive().max(1000), vertical: z.boolean() })).max(2000).default([]),
   ducts: z.array(z.object({ id, x1: coord, y1: coord, x2: coord, y2: coord, size: text.optional(), shape: shape.optional(), z: height })
     .refine((d) => d.x1 === d.x2 || d.y1 === d.y2, 'A duct must run straight across or straight down.')).max(5000),
-  items: z.array(z.object({ id, type: z.enum(['unit', 'out', 'fan']), x: coord, y: coord, cfm: num.min(0).max(1e7), name: text, open: text.optional(), z: height, dir: z.enum(HEADINGS).optional() })).max(5000),
+  items: z.array(z.object({ id, type: z.enum(['unit', 'out', 'fan']), x: coord, y: coord, cfm: num.min(0).max(1e7), name: text, open: text.optional(), z: height, dir: z.enum(HEADINGS).optional(), out: text.optional() })).max(5000),
   fittingOverrides: z.record(z.string(), params).default({}),
   extraFittings: z.array(z.object({ id, type: z.string().refine((t) => Object.hasOwn(TY, t)), name: text, qty: num.int().min(1).max(999), par: params })).max(2000).default([]),
   /* only a picture held inside the file is accepted, never an address to fetch */
