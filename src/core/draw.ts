@@ -6,7 +6,7 @@ import type { Fitting, Pt2, Pt3 } from './fittings';
 import { inch, whole } from './format';
 import { SHEET_WIDTH, type Layout } from './nest';
 import type { JobFitting, MatRow } from './report';
-import { SAFETY, TEST_PIECE } from './safety';
+import { DUST_SAFETY, SAFETY, TEST_PIECE } from './safety';
 import { solids } from './solid';
 import { itemName, type Project } from './types';
 
@@ -76,6 +76,8 @@ export function flat(b: Fitting, w: number, h: number, fs: number): Op[] {
   return ops;
 }
 
+const dustLine = (p: Project): Op[] => (p.settings.system === 'dust' ? [{ t: DUST_SAFETY, x: 396, y: 592, sz: 7, a: 'middle' }] : []);
+
 /* PDF pages: letter, landscape (792 × 612 points) */
 const safetyLine = (): Op => ({ t: SAFETY + ' ' + TEST_PIECE, x: 396, y: 602, sz: 7, a: 'middle' });
 
@@ -135,7 +137,7 @@ export function planSheet(p: Project, c: Calc, date: string): Op[] {
       o.push({ p: [tip(r + 0.4, 0.15), tip(r + 2, 0.15), tip(r + 2, 0.7), tip(r + 3.2, 0), tip(r + 2, -0.7), tip(r + 2, -0.15), tip(r + 0.4, -0.15)], z: 1, s: 'cut', f: 0.2 });
     }
   });
-  o.push({ t: p.name + ': duct plan', x: 28, y: 576, sz: 14 }, { t: `${s.length} × ${s.width} ft. ${date}. Not to a standard scale.`, x: 764, y: 576, sz: 9, a: 'end' }, safetyLine());
+  o.push({ t: p.name + ': duct plan', x: 28, y: 576, sz: 14 }, { t: `${s.length} × ${s.width} ft. ${date}. Not to a standard scale.`, x: 764, y: 576, sz: 9, a: 'end' }, safetyLine(), ...dustLine(p));
   return o;
 }
 
@@ -203,7 +205,7 @@ export function viewSheet(p: Project, c: Calc, date: string): Op[] {
     label(`${i.name || itemName(s, i.type)} ${whole(i.cfm)} CFM`, i.x, i.y, z + 2);
   }
   for (const r of p.rooms) if (r.name) label(r.name, r.x + r.w / 2, r.y + r.h / 2, 0.5);
-  o.push({ t: p.name + ': 3D view', x: 28, y: 576, sz: 14 }, { t: date, x: 764, y: 576, sz: 9, a: 'end' }, safetyLine());
+  o.push({ t: p.name + ': 3D view', x: 28, y: 576, sz: 14 }, { t: date, x: 764, y: 576, sz: 9, a: 'end' }, safetyLine(), ...dustLine(p));
   return o;
 }
 

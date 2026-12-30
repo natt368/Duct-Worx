@@ -2,9 +2,9 @@ import { calc, key, type Calc } from './calc';
 import { TY, make, type Fitting } from './fittings';
 import { whole } from './format';
 import { heatBtuh, parseSize } from './sizing';
-import { itemName, WEIGHT_PER_FT2, type Params, type Project, type Room } from './types';
+import { itemName, WEIGHT_PER_FT2, type Join, type Params, type Project, type Room } from './types';
 
-export interface JobFitting { type: string; label: string; qty: number; par: Params; b?: Fitting; err?: string }
+export interface JobFitting { type: string; label: string; qty: number; par: Params; join?: Join; b?: Fitting; err?: string }
 
 /** Every fitting in the job: the ones on the plan, then the extra ones. */
 export function jobFittings(p: Project, c: Calc = calc(p)): JobFitting[] {
@@ -12,8 +12,14 @@ export function jobFittings(p: Project, c: Calc = calc(p)): JobFitting[] {
     ...Object.values(c.F).sort((a, b) => (a.label < b.label ? -1 : 1)),
     ...p.extraFittings.map((q, i) => ({ ...q, label: q.name || TY[q.type].n + ' ' + (i + 1) })),
   ].map((q) => {
-    const base = { type: q.type, label: q.label, qty: q.qty, par: q.par };
-    try { return { ...base, b: make(q.type, q.par, p.settings) }; }
+    const join = p.joins?.[q.label] ?? p.settings.join;
+    const base = { type: q.type, label: q.label, qty: q.qty, par: q.par, ...(join && { join }) };
+    try {
+      const b = make(q.type, q.par, p.settings);
+      /* so it shows on screen and on the shop drawing */
+      if (join) b.K = [...b.K, ['Connection', join]];
+      return { ...base, b };
+    }
     catch (x) { return { ...base, err: (x as Error).message }; }
   });
 }
@@ -27,6 +33,11 @@ export function materials(p: Project, c: Calc): MatRow[] {
     b.l += e.net;
     b.n += Math.ceil(e.net / 5 - 0.01);
   });
+  c.extra.forEach((x) => {
+    const b = (by[x.s.t] ??= { l: 0, n: 0, d: x.s.de, c: x.s.r ? (Math.PI * x.s.w) / 12 : (x.s.w + x.s.h!) / 6 });
+    b.l += x.len;
+    b.n += Math.ceil(x.len / 5 - 0.01);
+  });
   c.risers.forEach((v) => {
     const b = (by[v.s.t] ??= { l: 0, n: 0, d: v.s.de, c: v.s.r ? (Math.PI * v.s.w) / 12 : (v.s.w + v.s.h!) / 6 });
     b.l += v.net;
@@ -35,7 +46,7 @@ export function materials(p: Project, c: Calc): MatRow[] {
   const wt = (x: number) => { tot += x * lb; return whole(x * lb) + ' lb'; };
   const rows: MatRow[] = [
     ...Object.entries(by).sort((a, b) => b[1].d - a[1].d).map(([t, b]): MatRow => [t + ' duct', `${+b.l.toFixed(1)} ft (${b.n} × 5 ft joints)`, wt(b.l * b.c)]),
-    ...jobFittings(p, c).map((q): MatRow => [q.label + (q.err ? ' (cannot be drawn: check its sizes)' : ''), String(q.qty), q.b ? wt((q.b.area / 144) * q.qty) : '']),
+    ...jobFittings(p, c).map((q): MatRow => [q.label + (q.join ? `, ${q.join.toLowerCase()}` : '') + (q.err ? ' (cannot be drawn: check its sizes)' : ''), String(q.qty), q.b ? wt((q.b.area / 144) * q.qty) : '']),
     ...Object.entries(c.counts).sort().map(([t, n]): MatRow => [t, String(n), '']),
     ...(['out', 'unit', 'fan'] as const).map((t): MatRow => [itemName(s, t), String(p.items.filter((i) => i.type === t).length), '']).filter((x) => x[1] !== '0'),
   ];
@@ -96,16 +107,21 @@ export function summarize(p: Project, c: Calc): Summary {
   if (!units.length) say(dust ? 'Place a dust collector so the ducts have somewhere to go.' : 'Place a makeup air unit so the ducts have a source.');
   if (dead.length) say(`${dead.length} ${dust ? 'machine' : 'outlet'}${many(dead.length, ' is', 's are')} not connected to the ${dust ? 'collector' : 'unit'} (shown in red).`, items(dead));
   if (dust) {
-    if (units.length && delivered > unit) say(`The machines running at once need ${whole(delivered)} CFM, ${whole(delivered - unit)} more than the collector is rated for.`, items(units));
+    /* each collector carries only its own duct */
+    for (const u of units) {
+      const need = c.N[key(u)]?.sum ?? 0;
+      if (need > u.cfm) say(`The machines running at once need ${whole(need)} CFM, ${whole(need - u.cfm)} more than the collector is rated for.`, items([u]));
+    }
+    const onRun = live.filter((o) => (c.N[key(o)]?.kids.length ?? 0) > 0);
+    if (onRun.length) say(`${onRun.length} machine${many(onRun.length, ' sits', 's sit')} on the run itself, so no Y or branch is counted for ${many(onRun.length, 'it', 'them')}. Move ${many(onRun.length, 'it', 'them')} off to the side and draw a branch.`, items(onRun));
     const least = (e: Calc['E'][number]) => (e.flows.length > 1 ? s.minMain ?? 3500 : s.minBranch ?? 4000);
     const carry = c.E.filter((e) => e.used && e.q);
     const slow = carry.filter((e) => e.v < least(e) * 0.97);
     if (slow.length) say(`${slow.length} section${many(slow.length, ' is', 's are')} too slow to carry chips, down to ${whole(Math.min(...slow.map((e) => e.v)))} ft/min. Use a smaller size.`, ducts(slow));
     /* a main sized for the big machine can be too slow when only a small one is open */
-    const running = s.running ?? 1;
-    const alone = (e: Calc['E'][number]) => [...e.flows].sort((a, b) => a - b).slice(0, running).reduce((a, q) => a + q, 0) / e.s.area;
-    const settle = carry.filter((e) => !slow.includes(e) && e.flows.length > running && alone(e) < least(e) * 0.97);
-    if (settle.length) say(`When only the smallest machine${many(running, ' runs', 's run')}, the air in ${settle.length} main section${many(settle.length, '', 's')} drops to ${whole(Math.min(...settle.map(alone)))} ft/min and chips can settle. Open a second gate then, or use a smaller main.`, ducts(settle));
+    const alone = (e: Calc['E'][number]) => Math.min(...e.flows) / e.s.area;
+    const settle = carry.filter((e) => !slow.includes(e) && e.flows.length > 1 && alone(e) < least(e) * 0.97);
+    if (settle.length) say(`When only the smallest machine runs, the air in ${settle.length} main section${many(settle.length, '', 's')} drops to ${whole(Math.min(...settle.map(alone)))} ft/min and chips can settle. Open a second gate then, or use a smaller main.`, ducts(settle));
     const noPort = live.filter((o) => !o.open);
     if (noPort.length) say(`${noPort.length} machine${many(noPort.length, ' has', 's have')} no port size. Type it in so the branch matches the machine.`, items(noPort));
   } else if (units.length && outs.length && unit !== delivered)
@@ -124,15 +140,34 @@ export function summarize(p: Project, c: Calc): Summary {
   const stacked = p.items.filter((i, n) => p.items.some((j, m) => m < n && j.type === i.type && Math.hypot(i.x - j.x, i.y - j.y) < 0.5));
   if (stacked.length) say('Two of the same item sit on one spot, so its air is counted twice. Delete the extra one.', items(stacked));
   const outside = (q: { x: number; y: number }) => q.x < -0.01 || q.y < -0.01 || q.x > s.length + 0.01 || q.y > s.width + 0.01;
+  /* duct that runs from a unit outside, corners and all, is meant to be out there */
+  const yard = new Set(units.filter(outside).map(key));
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const d of p.ducts) {
+      const ends = [{ x: d.x1, y: d.y1 }, { x: d.x2, y: d.y2 }];
+      ends.forEach((z, i) => { const o = ends[1 - i]; if (yard.has(key(z)) && outside(o) && !yard.has(key(o))) { yard.add(key(o)); grew = true; } });
+    }
+  }
   const gone: Target[] = [
     /* fans and makeup units outside the walls are where they usually are, and so is the duct that reaches one */
     ...items(p.items.filter((i) => i.type === 'out' && outside(i))),
-    ...ducts(p.ducts.filter((d) => [{ x: d.x1, y: d.y1 }, { x: d.x2, y: d.y2 }].some((z) => outside(z) && !p.items.some((i) => i.type === 'unit' && i.x === z.x && i.y === z.y))).map((d) => ({ duct: d.id }))),
+    ...ducts(p.ducts.filter((d) => [{ x: d.x1, y: d.y1 }, { x: d.x2, y: d.y2 }].some((z) => outside(z) && !yard.has(key(z)))).map((d) => ({ duct: d.id }))),
     ...p.rooms.filter((q) => outside(q) || outside({ x: q.x + q.w, y: q.y + q.h })).map((q): Target => ({ kind: 'room', id: q.id })),
   ];
   if (gone.length) say('Part of the job is outside the building walls. Check the building size in Settings, or move it in.', gone);
   const wrong = jobFittings(p, c).filter((q) => q.err);
   if (wrong.length) say(`${wrong.length} fitting${many(wrong.length, '', 's')} cannot be drawn, so no pattern or cut file is made for ${many(wrong.length, 'it', 'them')}: ${wrong.map((q) => q.label).join('; ')}.`);
+  const fits = Object.values(c.F);
+  const byHand = fits.filter((f) => f.type === 'wye' && (['A', 'B', 'd'] as const).some((k) => Math.abs(f.par[k] - f.z[k]) > 1e-6));
+  if (byHand.length) say(`Y sizes set by hand don't match the duct on the plan, and no reducer is listed between them: ${byHand.map((f) => `${f.label} is set to ${f.par.A}" × ${f.par.B}" × ${f.par.d}" (plan ${f.z.A}" × ${f.z.B}" × ${f.z.d}")`).join('; ')}. Size the duct to match, or press Reset to standard in Fittings.`);
+  const spot = c.wyes.map((y) => key(y.at)), doubled = c.wyes.filter((y, i) => spot.indexOf(spot[i]) !== i);
+  if (doubled.length) say('Two Y branches meet the main at one point and cannot be built that way. Move one branch further along the main.', ducts(doubled));
+  const big = fits.filter((f) => (f.type === 'wye' && f.par.d > f.par.A) || (f.type === 'tap' && f.par.d > f.par.D));
+  if (big.length) say(`A branch is bigger than the main it leaves (${big.map((f) => f.label).join('; ')}). Type a bigger size on that main, or neck the branch down with a reducer at the machine.`);
+  if (c.plainTees.length) say(`${c.plainTees.length} branch${many(c.plainTees.length, '', 'es')} leave at a different height, so ${many(c.plainTees.length, 'it is', 'they are')} counted as a straight 90° tap, not a Y.`, ducts(c.plainTees.map((duct) => ({ duct }))));
+  const unused = Object.keys(p.fittingOverrides).filter((k) => !c.F[k]);
+  if (unused.length) say(`Settings you changed by hand are no longer used, because the fitting changed size: ${unused.join('; ')}. Check that fitting in Fittings.`);
   if (c.loop) say('Two ducts form a loop, so airflow there is only a guess. Remove one link.');
   const over = c.E.filter((e) => {
     const half = (e.s.h ?? e.s.w) / 24, mid = { x: (e.a.x + e.b.x) / 2, y: (e.a.y + e.b.y) / 2 };
@@ -151,7 +186,7 @@ export function summarize(p: Project, c: Calc): Summary {
 
   const rise = (s.supplyTemp - s.outsideTemp) * 1.8;
   return {
-    delivered, exhaust, unit, worst: c.worst, ductLength: c.E.reduce((a, e) => a + e.net, 0) + c.risers.reduce((a, v) => a + v.net, 0), problems: w,
+    delivered, exhaust, unit, worst: c.worst, ductLength: c.E.reduce((a, e) => a + e.net, 0) + c.risers.reduce((a, v) => a + v.net, 0) + c.extra.reduce((a, x) => a + x.len, 0), problems: w,
     ok: dust ? `Everything is connected, and the collector covers the ${whole(delivered)} CFM needed.` : `Everything is connected, and makeup ${delivered === exhaust ? 'matches' : 'covers'} exhaust${delivered > exhaust ? ' with ' + whole(delivered - exhaust) + ' CFM to spare' : ''}.`,
     heat: dust ? `The collector has to move ${whole(delivered)} CFM against ${c.worst.toFixed(2)}" w.g. of duct. Add the flex hose, hood, blast gate, filter and cyclone losses from their makers before you choose one.` : rise > 0 && delivered
       ? `Warming ${whole(delivered)} CFM from ${s.outsideTemp} °C to ${s.supplyTemp} °C takes about ${whole(Math.round(heatBtuh(delivered, s.outsideTemp, s.supplyTemp) / 1000) * 1000)} BTU/h of heat into the air.`

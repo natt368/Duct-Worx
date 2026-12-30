@@ -76,3 +76,55 @@ describe('dust collection', () => {
     expect([back.system, back.branch, back.running]).toEqual(['dust', 'wye', 1]);
   });
 });
+
+describe('mistakes that would cost money', () => {
+  const texts = (p: Project) => summarize(p, calc(p)).problems.map((q) => q.text).join('\n');
+
+  it('flags a machine sitting on the run, where no branch is counted', () => {
+    const p = shop();
+    p.items.push(machine('sander', 35, 20, 400, '4'));
+    expect(texts(p)).toMatch(/1 machine sits on the run itself/);
+  });
+
+  it('flags Y sizes set by hand that no longer match the duct, and settings left behind', () => {
+    const p = shop(), label = jobFittings(p).find((f) => f.type === 'wye')!.label;
+    p.fittingOverrides[label] = { A: 8 };
+    expect(texts(p)).toMatch(/set by hand don't match/);
+    p.fittingOverrides = { 'gone fitting': { L: 9 } };
+    expect(texts(p)).toMatch(/no longer used/);
+  });
+
+  it('checks low air with one machine open even when two are set to run', () => {
+    const p = shop();
+    p.settings.running = 2;
+    p.items[1].cfm = 400;
+    p.items[2] = machine('planer', 25, 30, 400, '4');
+    expect(texts(p)).toMatch(/chips can settle/);
+  });
+
+  it('checks each collector against its own duct, and two Ys at one point', () => {
+    const p = shop();
+    p.items[0].cfm = 300;
+    p.items.push({ id: 'u2', type: 'unit', x: 5, y: 40, cfm: 2000, name: '' }, machine('s2', 20, 40, 400, '4'));
+    p.ducts.push({ id: 'other', x1: 5, y1: 40, x2: 20, y2: 40 }, { id: 'up', x1: 25, y1: 20, x2: 25, y2: 10 });
+    p.items.push(machine('s3', 25, 10, 400, '4'));
+    expect(texts(p)).toMatch(/500 more than the collector/);
+    expect(texts(p)).toMatch(/Two Y branches meet/);
+  });
+
+  it('keeps the whole main when the Y body ends short of the joint', () => {
+    const p = shop(), label = jobFittings(p).find((f) => f.type === 'wye')!.label;
+    const total = () => { const c = calc(p), main = c.E.filter((e) => e.duct === 'main'); return main.reduce((a, e) => a + e.net, 0) + c.extra.reduce((a, x) => a + x.len, 0) + (c.F[label].par.M + (main[1].tr[0]?.L ?? 0) * 12) / 12; };
+    const before = total();
+    p.fittingOverrides[label] = { L: 24 };
+    expect(total()).toBeCloseTo(before, 6);
+  });
+
+  it('counts the main under a straight tap', () => {
+    const p = shop();
+    p.settings.branch = 'tee';
+    const c = calc(p), main = c.E.filter((e) => e.duct === 'main');
+    const reducers = main.reduce((a, e) => a + e.tr.reduce((s, t) => s + t.L, 0), 0);
+    expect(main.reduce((a, e) => a + e.net, 0) + c.extra.reduce((a, x) => a + x.len, 0) + reducers + 2.5).toBeCloseTo(40, 6);
+  });
+});

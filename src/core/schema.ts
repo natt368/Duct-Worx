@@ -1,7 +1,7 @@
 /* The project file: checking, upgrading old versions, and reading prototype files. */
 import { z } from 'zod';
 import { TY } from './fittings';
-import { ROOM_USES, newId, type Project, type Settings, HEADINGS } from './types';
+import { JOINS, ROOM_USES, newId, type Project, type Settings, HEADINGS } from './types';
 
 export const DEFAULTS: Settings = {
   length: 94, width: 50, wallHeight: 16, shape: 'rect', maxDuctHeight: 14, friction: 0.05, maxVelocity: 1200,
@@ -37,7 +37,7 @@ const projectSchema = z.object({
     seam: limited('seam'), end: limited('end'), outsideTemp: limited('outsideTemp'), supplyTemp: limited('supplyTemp'), snap: limited('snap'),
     bendOn: z.boolean().default(false), kFactor: limited('kFactor'), bendRadius: limited('bendRadius'),
     sheet: z.union([z.literal(96), z.literal(120)]).default(120),
-    system: z.literal('dust').optional(), branch: z.enum(['tee', 'wye']).optional(), running: z.number().int().min(1).max(50).optional(),
+    system: z.literal('dust').optional(), join: z.enum(JOINS).optional(), branch: z.enum(['tee', 'wye']).optional(), running: z.number().int().min(1).max(50).optional(),
     minBranch: num.min(1000).max(8000).optional(), minMain: num.min(1000).max(8000).optional(),
   }),
   rooms: z.array(z.object({ id, name: text, x: coord, y: coord, w: num.positive().max(10000), h: num.positive().max(10000),
@@ -47,6 +47,7 @@ const projectSchema = z.object({
     .refine((d) => d.x1 === d.x2 || d.y1 === d.y2, 'A duct must run straight across or straight down.')).max(5000),
   items: z.array(z.object({ id, type: z.enum(['unit', 'out', 'fan']), x: coord, y: coord, cfm: num.min(0).max(1e7), name: text, open: text.optional(), z: height, dir: z.enum(HEADINGS).optional(), out: text.optional() })).max(5000),
   fittingOverrides: z.record(z.string(), params).default({}),
+  joins: z.record(z.string(), z.enum(JOINS)).optional(),
   extraFittings: z.array(z.object({ id, type: z.string().refine((t) => Object.hasOwn(TY, t)), name: text, qty: num.int().min(1).max(999), par: params })).max(2000).default([]),
   /* only a picture held inside the file is accepted, never an address to fetch */
   background: z.object({

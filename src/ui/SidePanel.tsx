@@ -125,7 +125,7 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
         )}
         {optional<Item>('items', o, 'z', 'Height above floor, ft', o.type === 'fan' ? 'Near the top of the wall' : 'Same as the duct')}
         {o.type === 'out' && (
-          <p><button onClick={() => commit({ ...project, items: project.items.map((i) => { if (i.type !== 'out') return i; const n = { ...i, z: o.z }; if (o.z === undefined) delete n.z; return n; }) })}>Use this height for all outlets</button></p>
+          <p><button onClick={() => commit({ ...project, items: project.items.map((i) => { if (i.type !== 'out') return i; const n = { ...i, z: o.z }; if (o.z === undefined) delete n.z; return n; }) })}>Use this height for all {dust ? 'machines' : 'outlets'}</button></p>
         )}
         {str<Item>('items', o, 'name', 'Name', 'Optional')}
         {o.type === 'unit' && !dust && <p><button onClick={() => commit(splitAir(project))} disabled={!project.items.some((i) => i.type === 'out')}>Split unit air evenly over outlets</button></p>}
@@ -185,11 +185,11 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
         <table><tbody>
           {c.E.filter((e) => e.duct === o.id).map((e, i) => <tr key={i}><td>{e.s.t}, {+e.len.toFixed(1)} ft</td><td>{whole(e.q)} CFM<br />{whole(e.v)} ft/min</td></tr>)}
         </tbody></table>
-        <label className="field">Shape
+        {project.settings.system !== 'dust' && <label className="field">Shape
           <select value={o.shape ?? ''} onChange={(e) => commit(patch<Duct>('ducts', o.id, { shape: (e.target.value || undefined) as Duct['shape'] }))}>
             <option value="">Same as Settings</option>{SHAPES.map(([v, n]) => <option key={v} value={v}>{n}</option>)}
           </select>
-        </label>
+        </label>}
         {str<Duct>('ducts', o, 'size', 'Force a size, in (14 or 20x12)', 'Automatic', sizeCheck)}
         {optional<Duct>('ducts', o, 'z', 'Height to duct centre, ft', `${project.settings.ductElevation} (from Settings)`)}
         <p className="mut">In 2D, drag an end circle to change the length.</p>
