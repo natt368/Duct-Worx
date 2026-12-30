@@ -36,7 +36,7 @@ const isDust = (text: string) => { try { return systemOf(readProject(text)) === 
 /** The landing page: pick which of the two you are designing. */
 export function Landing() {
   return (
-    <Screen home>
+    <Screen home className="landing">
       <h2>What are you designing?</h2>
       <div className="choices">
         <a className="big go" href="#/air">Makeup air system</a>

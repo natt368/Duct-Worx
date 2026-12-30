@@ -76,6 +76,10 @@ td:last-child, th:last-child { text-align: right; padding-right: 0; }
 .scroll { flex: 1; overflow: auto; }
 .column { max-width: 884px; margin: 0 auto; padding: 24px 12px 40px; }
 .column > section { margin-top: 28px; }
+/* the first page sits in the middle of the window */
+.landing .scroll { display: flex; flex-direction: column; }
+.landing .column { margin: auto; width: 100%; text-align: center; }
+.landing .row { justify-content: center; }
 .screen.over { outline: 3px dashed var(--duct); outline-offset: -8px; }
 .choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin: 0 0 12px; }
 .big { min-height: 76px; font-size: 20px; }
