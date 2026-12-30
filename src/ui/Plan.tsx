@@ -1,9 +1,9 @@
 /* The 2D drawing. Coordinates are feet; `view` says which part of the building is on screen. */
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { calc, ductEnds, key, type Calc, type XY } from '../core/calc';
-import { DEFAULT_CFM, addDucts, dragEnd, exactEnd, inBuilding, itemAt, move, onWall, quant, resizeRoom, route, snapPoint, straighten, type Ref } from '../core/edit';
+import { DEFAULT_CFM, addDucts, connect, dragEnd, exactEnd, inBuilding, itemAt, move, onWall, quant, resizeRoom, route, snapPoint, straighten, type Ref } from '../core/edit';
 import { feet, parseFeet, whole } from '../core/format';
-import { newId, type Project } from '../core/types';
+import { newId, type Duct, type Project } from '../core/types';
 import { looking, useStore, type Selection } from '../state/store';
 import { BottomStrip, TopStrip, Zoom } from './Overlay';
 import { snapOptions } from './Settings';
@@ -26,6 +26,7 @@ const HINT: Record<string, string> = {
   select: 'Tap anything to change it. Drag to move it. Drag empty space to pan.',
   duct: 'Drag from the unit or an existing duct to where the air should go, or tap the start, then the end. Type a length and press Enter for an exact run.',
   room: 'Drag a box to mark a room, or tap one corner and type a size such as 24x20.',
+  connect: 'Tap the first duct, then the one to join it to.',
   opening: 'Tap near an outside wall to add a door or opening.',
   out: 'Tap where air should come out. Near a duct, it snaps on.',
   unit: 'Tap where the makeup air unit goes.',
@@ -54,6 +55,9 @@ export function Plan() {
   const [typed, setTyped] = useState('');
   /* where a mouse click would land, shown before clicking */
   const [hover, setHover] = useState<XY | null>(null);
+  /* the Connect tool: the duct tapped first, and what happened on the second tap */
+  const [first, setFirst] = useState<string | null>(null);
+  const [said, setSaid] = useState('');
   const drag = useRef<Drag | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const c = useMemo(() => calc(project), [project]);
@@ -67,7 +71,7 @@ export function Plan() {
   const fit = () => { if (size.w) setView(fitted()); };
   useEffect(() => { if (size.w && (!view || view.fitted)) fit(); }, [size.w, size.h, s.length, s.width]);
   useEffect(() => { if (view) looking.plan[project.id] = view; }, [view]);
-  useEffect(() => { setDraw(null); setTyped(''); setHover(null); }, [tool]);
+  useEffect(() => { setDraw(null); setTyped(''); setHover(null); setFirst(null); setSaid(''); }, [tool]);
   useEffect(() => {
     if (!focus || !size.w) return;
     setView({ x: focus.x, y: focus.y, k: Math.max((view ?? fitted()).k, 16) });
@@ -164,6 +168,19 @@ export function Plan() {
     if (e.button === 1) { drag.current = { t: 'pan', sx: q.x, sy: q.y, view: v }; return; }
     if (e.button) return;
     const st = useStore.getState();
+    if (tool === 'connect') {
+      /* by distance, so an elbow or branch drawn over the duct's end does not get in the way */
+      const off = (d: Duct) => Math.hypot(w.x - Math.min(Math.max(w.x, Math.min(d.x1, d.x2)), Math.max(d.x1, d.x2)), w.y - Math.min(Math.max(w.y, Math.min(d.y1, d.y2)), Math.max(d.y1, d.y2)));
+      const hit = project.ducts.filter((d) => off(d) <= Math.max(1.5, reach)).sort((a, b) => off(a) - off(b))[0];
+      if (!hit) { setFirst(null); setSaid(''); drag.current = { t: 'pan', sx: q.x, sy: q.y, view: v }; return; }
+      if (!first) { setFirst(hit.id); setSaid('Now tap the duct to join it to.'); return; }
+      const done = connect(project, first, hit.id);
+      if ('why' in done) { setSaid(done.why); return; }
+      st.commit(done.p);
+      setFirst(null);
+      setSaid('Connected. Tap another duct, or press Undo.');
+      return;
+    }
     if (twoPoint(tool)) {
       if (draw && !draw.done) { setDraw({ ...draw, to: snapFor(tool, w, draw.a) }); drag.current = { t: 'draw', sx: q.x, sy: q.y, second: true }; return; }
       const a = snapFor(tool, w);
@@ -265,6 +282,7 @@ export function Plan() {
     return () => el?.removeEventListener('keydown', keys);
   });
 
+  const picked = useMemo(() => ({ kind: 'duct' as const, id: first! }), [first]);
   const empty = !project.items.length && !project.ducts.length && !project.rooms.length;
   const vb = `${v.x - size.w / 2 / k} ${v.y - size.h / 2 / k} ${size.w / k || 1} ${size.h / k || 1}`;
 
@@ -278,7 +296,7 @@ export function Plan() {
         onPointerLeave={() => setHover(null)}
         onPointerCancel={() => { pointers.current.clear(); drag.current = null; cancelDraw(); useStore.getState().cancel(); }}
       >
-        {view && <Drawing project={project} c={c} k={k} sel={sel} />}
+        {view && <Drawing project={project} c={c} k={k} sel={tool === 'connect' && first ? picked : sel} />}
         {draw && <Ghost project={project} draw={draw} k={k} fs={fs} />}
         {hover && !(draw && !draw.done) && (
           <g pointerEvents="none" data-testid="snap">
@@ -287,7 +305,7 @@ export function Plan() {
           </g>
         )}
       </svg>
-      <TopStrip hint={empty && tool === 'select' ? 'To start, choose Makeup unit and tap where it goes. Then choose Duct and drag from the unit.' : HINT[tool]} />
+      <TopStrip hint={empty && tool === 'select' ? 'To start, choose Makeup unit and tap where it goes. Then choose Duct and drag from the unit.' : (tool === 'connect' && said) || HINT[tool]} />
       <BottomStrip>
         {draw?.kind === 'scale' && draw.done && (
           <form className="exact" onSubmit={(e) => { e.preventDefault(); applyScale(); }}>

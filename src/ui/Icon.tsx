@@ -12,6 +12,7 @@ const PATHS = {
   room: 'M4 6h16v12H4z',
   opening: 'M3 12h5M16 12h5M8 8v8M16 8v8',
   duct: 'M3 8.5h18M3 15.5h18',
+  connect: 'M3 7h6v6M21 17h-6v-6M9 13h6v-2',
   out: 'M5 5h14v14H5zM5 5l14 14M19 5L5 19',
   unit: 'M4 5h16v14H4zM8 12h8M13 9l3 3-3 3',
   fan: 'M12 3a9 9 0 1 0 0 18a9 9 0 1 0 0-18M12 12c0-4 1-6 3-6s2 3-3 6c4 0 6 1 6 3s-3 2-6-3c0 4-1 6-3 6s-2-3 3-6c-4 0-6-1-6-3s3-2 6 3',
