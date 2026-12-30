@@ -238,6 +238,17 @@ export function calc(p: Project): Calc {
     for (const t of e.tr) shapes.push({ f: t.f, p: quad(e.from, u, t.at * g, (t.at + t.L) * g, t.a, t.b) });
     if (e.te) shapes.push({ f: e.te.f, p: quad(e.from, u, e.len - e.te.L * g, e.len, e.te.a, e.te.b) });
   }
+  /* a drop or riser seen from above: its elbow covers the run from where the duct stops to past the turn */
+  for (const r of risers)
+    for (const e of E) {
+      const into = e.end.x === r.x && e.end.y === r.y && e.z === r.z0;
+      if (!into && !(r.outDir && e.from.x === r.x && e.from.y === r.y && e.z === r.z1)) continue;
+      const d = dir(e), side = into ? r.inDir : r.outDir!;
+      if (d.x !== side.x || d.y !== side.y) continue;
+      /* a branch or transition already fills the rest of the way */
+      const reach = into ? e.t1 * e.g : Math.min(e.t0 * e.g, ...e.tr.map((t) => t.at * e.g));
+      shapes.push({ f: r.label, p: quad(r, into ? { x: -d.x, y: -d.y } : d, -r.s.w / 24, reach, r.s.w, r.s.w) });
+    }
   for (const { n, e, c, rc, f } of later) {
     const u = dir(e), v = dir(c), r1 = rc * Math.min(e.g, c.g), w = e.s.w / 24;
     const o = { x: n.x + (v.x - u.x) * r1, y: n.y + (v.y - u.y) * r1 };
