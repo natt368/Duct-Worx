@@ -29,7 +29,7 @@ const HINT: Record<string, string> = {
   connect: 'Tap the first duct, then the one to join it to.',
   opening: 'Tap near an outside wall to add a door or opening.',
   out: 'Tap where air should come out. Near a duct, it snaps on.',
-  unit: 'Tap where the makeup air unit goes.',
+  unit: 'Tap where the makeup air unit goes. It can be outside the walls.',
   fan: 'Tap where the fan sits. It can be outside the walls.',
   measure: 'Drag, or tap two points, to measure a distance.',
   scale: 'Set the scale: tap two points on the picture that you know the real distance between.',
@@ -195,7 +195,7 @@ export function Plan() {
       return;
     }
     if (tool === 'out' || tool === 'unit' || tool === 'fan') {
-      const at = tool === 'out' ? snapPoint(project, w, reach, false) : tool === 'fan' ? anywhere(project, w) : inBuilding(project, w);
+      const at = tool === 'out' ? snapPoint(project, w, reach, false) : anywhere(project, w);
       /* tapping one that is already there picks it: a second on top would be invisible and double the air */
       const there = itemAt(project, tool, at, Math.max(0.5, reach));
       if (there) { useStore.setState({ sel: { kind: 'item', id: there.id }, tool: 'select' }); return; }
@@ -239,7 +239,7 @@ export function Plan() {
     }
     if (prev) pointers.current.set(e.pointerId, q);
     if (e.pointerType === 'mouse' && !d && (twoPoint(tool) ? tool !== 'scale' && !(draw && !draw.done) : tool === 'out' || tool === 'unit' || tool === 'fan'))
-      setHover(tool === 'duct' || tool === 'out' ? snapPoint(project, w, reach, tool === 'duct') : tool === 'fan' ? anywhere(project, w) : inBuilding(project, w));
+      setHover(tool === 'duct' || tool === 'out' ? snapPoint(project, w, reach, tool === 'duct') : tool === 'unit' || tool === 'fan' ? anywhere(project, w) : inBuilding(project, w));
     else if (hover) setHover(null);
     if (draw && !draw.done && twoPoint(tool)) setDraw({ ...draw, to: snapFor(tool, w, draw.a) });
     if (!d) return;

@@ -598,3 +598,24 @@ test('exhaust fan openings: inlet and outlet sizes are drawn, and reversing swap
   await expect(page.getByTestId('flow')).toHaveAttribute('transform', /^rotate\(180 /);
   expect(await x('outlet')).toBeLessThan(await x('inlet'));
 });
+
+test('fans and the makeup unit can be dragged fully outside the building', async ({ page }) => {
+  await newProject(page, 'Drag out');
+  const drag = async (from: [number, number], to: [number, number]) => {
+    const a = await at(page, ...from), b = await at(page, ...to);
+    await page.mouse.move(a.x, a.y); await page.mouse.down(); await page.mouse.move(b.x, b.y, { steps: 6 }); await page.mouse.up();
+  };
+  await tool(page, 'Exhaust fan');
+  await click(page, 5, 10);
+  await drag([5, 10], [-5, 10]);
+  await expect(page.getByTestId('flow')).toHaveAttribute('transform', /^rotate\(180 -5 /);
+  await tool(page, 'Makeup unit');
+  await click(page, 10, 20);
+  await tool(page, 'Duct');
+  await click(page, 10, 20);
+  await click(page, 30, 20);
+  await drag([10, 20], [-5, 20]);
+  await expect(page.getByTestId('flow').nth(1)).toHaveAttribute('transform', /^rotate\(0 -5 /);
+  await page.getByRole('button', { name: /to check|No problems/ }).click();
+  await expect(page.getByText('outside the building walls')).toHaveCount(0);
+});
