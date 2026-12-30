@@ -19,6 +19,8 @@ export interface Node extends XY {
   es: Edge[]; own: number; kids: Edge[]; root?: 1; out?: 1; hit?: 1; inn?: Edge; par?: Node; sum: number; dp: number;
   /** air of each machine or outlet at or past this joint */
   flows: number[];
+  /** on a run not yet joined to a unit: it still gets its fittings, but no air, caps or unit connection */
+  loose?: 1;
 }
 export interface PlanFitting { type: string; label: string; z: Params; par: Params; qty: number }
 /** A vertical piece: between two duct heights, or a drop to an outlet. */
@@ -180,13 +182,44 @@ function one(p: Project, second: boolean): Calc {
   const Q = Object.values(N).filter((n) => n.root);
   Q.forEach((n) => (n.hit = 1));
   let loop = false;
-  for (let i = 0; i < Q.length; i++)
-    for (const e of Q[i].es) {
-      if (e === Q[i].inn) continue;
-      const m = N[key(e.a) === key(Q[i]) ? key(e.b) : key(e.a)];
-      if (m.hit) { if (!e.used) loop = true; continue; }
-      m.hit = 1; m.inn = e; m.par = Q[i]; e.used = 1; e.to = m; Q[i].kids.push(e); Q.push(m);
+  const other = (e: Edge, n: Node) => N[key(e.a) === key(n) ? key(e.b) : key(e.a)];
+  const walk = (from: number) => {
+    for (let i = from; i < Q.length; i++)
+      for (const e of Q[i].es) {
+        if (e === Q[i].inn) continue;
+        const m = other(e, Q[i]);
+        if (m.hit) { if (!e.used) loop = true; continue; }
+        m.hit = 1; m.inn = e; m.par = Q[i]; if (!Q[i].loose) e.used = 1; else m.loose = 1; e.to = m; Q[i].kids.push(e); Q.push(m);
+      }
+  };
+  walk(0);
+  /*
+   * A run that reaches no unit still has corners and branches to make. Walk it from whichever of its ends gives the
+   * gentlest turns at its branches, which is the way the air would most likely run.
+   */
+  const harsh = (start: Node) => {
+    const seen = new Set([start]), stack: [Node, Edge | undefined][] = [[start, undefined]];
+    let cost = 0;
+    while (stack.length) {
+      const [n, came] = stack.pop()!, on = n.es.filter((e) => e !== came);
+      if (came && on.length > 1) {
+        const from = heading(other(came, n), n), turns = on.map((e) => angleBetween(from, heading(n, other(e, n)))).sort((a, b) => a - b);
+        cost += turns.slice(1).reduce((a, t) => a + t, 0);
+      }
+      for (const e of on) { const m = other(e, n); if (!seen.has(m)) { seen.add(m); stack.push([m, e]); } }
     }
+    return cost;
+  };
+  for (const n of Object.values(N)) {
+    if (n.hit || !n.es.length) continue;
+    const island = new Set([n]);
+    for (const m of island) for (const e of m.es) island.add(other(e, m));
+    const ends = [...island].filter((m) => m.es.length === 1);
+    const root = (ends.length ? ends : [n]).map((m) => [harsh(m), m] as const).sort((a, b) => a[0] - b[0])[0][1];
+    root.hit = 1; root.loose = 1;
+    Q.push(root);
+    walk(Q.length - 1);
+  }
   for (let i = Q.length - 1; i >= 0; i--) {
     const n = Q[i];
     n.flows.push(...n.kids.flatMap((e) => e.flows));
@@ -272,6 +305,7 @@ function one(p: Project, second: boolean): Calc {
     const e = n.inn, k = n.kids;
     if (!e) {
       n.dp = 0;
+      if (n.loose) continue;
       for (const c of k) {
         const mouth = open[key(n)];
         if (mouth && mouth.t !== c.s.t) start(c, mouth, 2.5);
@@ -298,7 +332,7 @@ function one(p: Project, second: boolean): Calc {
       if (k.length) add(`Take-off for a drop, ${own.t} (lay out on site)`);
       else climbs.push({ e, rc: r.rc });
     }
-    if (n.out) worst = Math.max(worst, n.dp + drop);
+    if (n.out && !n.loose) worst = Math.max(worst, n.dp + drop);
     /* ducts leaving at another height climb or fall here */
     for (const c of k)
       if (differs(c.z, e.z)) {
@@ -307,8 +341,8 @@ function one(p: Project, second: boolean): Calc {
         climbs.push({ c, e: k.length === 1 ? e : undefined, rc: r.rc });
       }
     if (!k.length) {
-      if (!n.out) { cap(e.s); stubs.push({ n: { x: n.x, y: n.y }, u, len: 0, s: e.s, z: e.z, duct: e.duct, cap: true }); }
-      else {
+      if (!n.out && !n.loose) { cap(e.s); stubs.push({ n: { x: n.x, y: n.y }, u, len: 0, s: e.s, z: e.z, duct: e.duct, cap: true }); }
+      else if (n.out) {
         const o = open[key(n)], t = o && trans(e.s, o);
         /* on a drop the transition goes at the bottom of it, not on the level run above */
         if (t && fall) fall.net = Math.max(0, fall.net - t.par.L / 12);
