@@ -22,11 +22,14 @@ const TOOLS: [Exclude<Tool, 'scale'>, string, string?][] = [
   ['out', 'Outlet', 'O'], ['unit', 'Makeup unit'], ['fan', 'Exhaust fan'], ['measure', 'Measure', 'M'],
 ];
 
+const DUST_LABEL: Partial<Record<Tool, string>> = { out: 'Machine', unit: 'Collector' };
+
 /* drawing is done in 2D, so picking a drawing tool in 3D goes there */
 const pickTool = (tool: Tool) => useStore.setState(tool === 'select' ? { tool } : { tool, mode: '2d', sel: null });
 
 export function Workspace({ view }: { view: string }) {
   const project = useStore((s) => s.project)!;
+  const dust = project.settings.system === 'dust';
   const { tool, status, past, future, mode, sel } = useStore();
   /* the plan starts with its panel open where there is room; the other pages start without it */
   const [planPanel, setPlanPanel] = useState(() => innerWidth > 900);
@@ -118,6 +121,7 @@ export function Workspace({ view }: { view: string }) {
   return (
     <div className="work">
       <Header
+        back={dust ? '#/dust' : '#/air'}
         help={`#/p/${project.id}/help`} onHelp={view === 'help'}
         actions={
           <>
@@ -181,11 +185,11 @@ export function Workspace({ view }: { view: string }) {
         {plan ? (
           <>
             <div className={'tools' + (mode === '3d' ? ' in3d' : '')} role="toolbar" aria-label="Drawing tools" aria-orientation="vertical">
-              {TOOLS.map(([t, label, k]) => (
+              {TOOLS.filter(([t]) => !(dust && t === 'fan')).map(([t, name, k]) => { const label = (dust && DUST_LABEL[t]) || name; return (
                 <button key={t} aria-pressed={tool === t} title={(k ? `${label} (${k})` : label) + (mode === '3d' && t !== 'select' ? '. Goes to 2D to draw.' : '')} onClick={() => pickTool(t)}>
                   <Icon name={t} />{label}
                 </button>
-              ))}
+              ); })}
             </div>
             {/* one box for both drawings, so it keeps the focus when Tab switches them */}
             <div className="plan" tabIndex={0} aria-label="Drawing">

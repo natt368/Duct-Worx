@@ -2,7 +2,7 @@ import { calc, key, type Calc } from './calc';
 import { TY, make, type Fitting } from './fittings';
 import { whole } from './format';
 import { heatBtuh, parseSize } from './sizing';
-import { ITEM_NAME, WEIGHT_PER_FT2, type Params, type Project, type Room } from './types';
+import { itemName, WEIGHT_PER_FT2, type Params, type Project, type Room } from './types';
 
 export interface JobFitting { type: string; label: string; qty: number; par: Params; b?: Fitting; err?: string }
 
@@ -37,7 +37,7 @@ export function materials(p: Project, c: Calc): MatRow[] {
     ...Object.entries(by).sort((a, b) => b[1].d - a[1].d).map(([t, b]): MatRow => [t + ' duct', `${+b.l.toFixed(1)} ft (${b.n} × 5 ft joints)`, wt(b.l * b.c)]),
     ...jobFittings(p, c).map((q): MatRow => [q.label + (q.err ? ' (cannot be drawn: check its sizes)' : ''), String(q.qty), q.b ? wt((q.b.area / 144) * q.qty) : '']),
     ...Object.entries(c.counts).sort().map(([t, n]): MatRow => [t, String(n), '']),
-    ...(['out', 'unit', 'fan'] as const).map((t): MatRow => [ITEM_NAME[t], String(p.items.filter((i) => i.type === t).length), '']).filter((x) => x[1] !== '0'),
+    ...(['out', 'unit', 'fan'] as const).map((t): MatRow => [itemName(s, t), String(p.items.filter((i) => i.type === t).length), '']).filter((x) => x[1] !== '0'),
   ];
   if (tot) rows.push([`Sheet metal total, ${s.gauge} ga`, whole(tot / lb) + ' ft²', whole(tot) + ' lb']);
   return rows;
@@ -80,10 +80,12 @@ export interface Summary {
 
 export function summarize(p: Project, c: Calc): Summary {
   const s = p.settings;
+  const dust = s.system === 'dust';
   const sum = (t: string) => p.items.filter((i) => i.type === t).reduce((a, i) => a + i.cfm, 0);
   const unit = sum('unit'), exhaust = sum('fan'), outs = p.items.filter((i) => i.type === 'out');
   const live = outs.filter((o) => c.N[key(o)].hit), dead = outs.filter((o) => !c.N[key(o)].hit);
-  const delivered = live.reduce((a, o) => a + o.cfm, 0);
+  /* with dust, only the machines running at once have to be moved */
+  const delivered = dust ? p.items.filter((i) => i.type === 'unit').reduce((a, u) => a + (c.N[key(u)]?.sum ?? 0), 0) : live.reduce((a, o) => a + o.cfm, 0);
   const units = p.items.filter((i) => i.type === 'unit');
   const w: Problem[] = [];
   const say = (text: string, targets: Target[] = []) => w.push({ text, targets });
@@ -91,11 +93,25 @@ export function summarize(p: Project, c: Calc): Summary {
   const ducts = (l: { duct: string }[]): Target[] => [...new Set(l.map((e) => e.duct))].map((id) => ({ kind: 'duct', id }));
   const many = (n: number, one: string, more: string) => (n > 1 ? more : one);
 
-  if (!units.length) say('Place a makeup air unit so the ducts have a source.');
-  if (dead.length) say(`${dead.length} outlet${many(dead.length, ' is', 's are')} not connected to the unit (shown in red).`, items(dead));
-  if (units.length && outs.length && unit !== delivered)
+  if (!units.length) say(dust ? 'Place a dust collector so the ducts have somewhere to go.' : 'Place a makeup air unit so the ducts have a source.');
+  if (dead.length) say(`${dead.length} ${dust ? 'machine' : 'outlet'}${many(dead.length, ' is', 's are')} not connected to the ${dust ? 'collector' : 'unit'} (shown in red).`, items(dead));
+  if (dust) {
+    if (units.length && delivered > unit) say(`The machines running at once need ${whole(delivered)} CFM, ${whole(delivered - unit)} more than the collector is rated for.`, items(units));
+    const least = (e: Calc['E'][number]) => (e.flows.length > 1 ? s.minMain ?? 3500 : s.minBranch ?? 4000);
+    const carry = c.E.filter((e) => e.used && e.q);
+    const slow = carry.filter((e) => e.v < least(e) * 0.97);
+    if (slow.length) say(`${slow.length} section${many(slow.length, ' is', 's are')} too slow to carry chips, down to ${whole(Math.min(...slow.map((e) => e.v)))} ft/min. Use a smaller size.`, ducts(slow));
+    /* a main sized for the big machine can be too slow when only a small one is open */
+    const running = s.running ?? 1;
+    const alone = (e: Calc['E'][number]) => [...e.flows].sort((a, b) => a - b).slice(0, running).reduce((a, q) => a + q, 0) / e.s.area;
+    const settle = carry.filter((e) => !slow.includes(e) && e.flows.length > running && alone(e) < least(e) * 0.97);
+    if (settle.length) say(`When only the smallest machine${many(running, ' runs', 's run')}, the air in ${settle.length} main section${many(settle.length, '', 's')} drops to ${whole(Math.min(...settle.map(alone)))} ft/min and chips can settle. Open a second gate then, or use a smaller main.`, ducts(settle));
+    const noPort = live.filter((o) => !o.open);
+    if (noPort.length) say(`${noPort.length} machine${many(noPort.length, ' has', 's have')} no port size. Type it in so the branch matches the machine.`, items(noPort));
+  } else if (units.length && outs.length && unit !== delivered)
     say(delivered > unit ? `Outlets ask for ${whole(delivered - unit)} CFM more than the unit delivers.` : `The unit has ${whole(unit - delivered)} CFM not assigned to a connected outlet.`, items(units));
-  if (!exhaust) say('Add your exhaust fans to compare makeup air with exhaust.');
+  if (dust) { /* nothing to balance against */ }
+  else if (!exhaust) say('Add your exhaust fans to compare makeup air with exhaust.');
   else if (delivered < exhaust) say(`Makeup is ${whole(exhaust - delivered)} CFM short of exhaust, so the building will pull in outside air through doors and cracks.`, items(p.items.filter((i) => i.type === 'fan')));
   const idle = c.E.filter((e) => !e.used || !e.q);
   if (idle.length) say('Dashed ducts carry no air. Connect them, add an outlet, or delete them.', ducts(idle));
@@ -136,8 +152,8 @@ export function summarize(p: Project, c: Calc): Summary {
   const rise = (s.supplyTemp - s.outsideTemp) * 1.8;
   return {
     delivered, exhaust, unit, worst: c.worst, ductLength: c.E.reduce((a, e) => a + e.net, 0) + c.risers.reduce((a, v) => a + v.net, 0), problems: w,
-    ok: `Everything is connected, and makeup ${delivered === exhaust ? 'matches' : 'covers'} exhaust${delivered > exhaust ? ' with ' + whole(delivered - exhaust) + ' CFM to spare' : ''}.`,
-    heat: rise > 0 && delivered
+    ok: dust ? `Everything is connected, and the collector covers the ${whole(delivered)} CFM needed.` : `Everything is connected, and makeup ${delivered === exhaust ? 'matches' : 'covers'} exhaust${delivered > exhaust ? ' with ' + whole(delivered - exhaust) + ' CFM to spare' : ''}.`,
+    heat: dust ? `The collector has to move ${whole(delivered)} CFM against ${c.worst.toFixed(2)}" w.g. of duct. Add the flex hose, hood, blast gate, filter and cyclone losses from their makers before you choose one.` : rise > 0 && delivered
       ? `Warming ${whole(delivered)} CFM from ${s.outsideTemp} °C to ${s.supplyTemp} °C takes about ${whole(Math.round(heatBtuh(delivered, s.outsideTemp, s.supplyTemp) / 1000) * 1000)} BTU/h of heat into the air.`
       : 'No heating needed at these numbers.',
   };

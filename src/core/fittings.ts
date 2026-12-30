@@ -485,6 +485,32 @@ export const TY: Record<string, FittingType> = {
   },
 };
 
+/* A Y with all three openings their own size: a straight body with the 45° branch, and a reducer on the far end.
+   Each piece is a development already used elsewhere, so no new math is cut from. */
+TY.wye = {
+  n: 'Y branch, three sizes',
+  f: [['A', 'Outlet diameter (to collector or unit)', 10], ['B', 'Inlet diameter (straight through)', 8], ['d', 'Branch diameter', 6], ['a', 'Angle, degrees', 45], ['L', 'Branch length', 6], ['M', 'Body length', 15]],
+  b({ A, B, d, a, L, M }, s, e, m) {
+    need(B > 0 && M > 0, 'Sizes and length must be more than 0.');
+    const tap = TY.tap.b({ D: A, d, a, L }, s, e, m), hole = tap.P[1].pts, xs = hole.map((p) => p[0]);
+    const span = Math.max(...xs) - Math.min(...xs);
+    need(M >= span + 0.5, 'Make the body longer than the branch hole.');
+    const reducer = Math.abs(A - B) > 1e-6 ? TY.cone.b({ A, B, L: coneLength(A, B), ox: 0 }, s, e, m) : null;
+    /* the drawing: the reducer stands on the end the branch leans toward */
+    const end = A * 1.1, F = [...tap.F, ...(reducer?.F.map((q) => q.map(([x, y, z]): Pt3 => [end + z, x, y])) ?? [])];
+    return {
+      ...tap,
+      P: [{ name: 'Body', qty: 1, ...rects(PI * dia(A, m), M, s, e) }, ...tap.P, ...(reducer ? reducer.P.map((p) => ({ ...p, name: 'Inlet reducer' })) : [])],
+      F,
+      K: [['Outlet', inch(A) + ' dia.'], ['Inlet', inch(B) + ' dia.'], ['Branch', inch(d) + ' dia.'], ['Angle', a + '°'], ['Body length', inch(M)], ['Branch length on centre', inch(L)],
+        ...(reducer ? [['Reducer length', inch(coneLength(A, B))] as [string, string]] : []), ['Hole along the body', inch(span)]],
+      M: [...(tap.M ?? []), [[end + (reducer ? coneLength(A, B) : 0), 0, 0], B + '" dia.']],
+    };
+  },
+};
+/** Standard length of a round reducer. */
+export const coneLength = (a: number, b: number): number => Math.min(60, Math.max(12, 2 * Math.ceil(Math.abs(a - b))));
+
 export const basePar = (t: string): Params => Object.fromEntries(TY[t].f.map((q) => [q[0], q[2]]));
 
 /** Standard fitting proportions. */
@@ -498,6 +524,10 @@ export function std(t: string, z: Params): Params {
   if (t === 'belb') o.T = Math.round(o.W / 2);
   if (t === 'pipe' && z.L == null) o.L = 60;
   if (t === 'tapx') o.D = Math.max(o.D, o.H);
+  if (t === 'wye') {
+    if (z.L == null) o.L = Math.max(6, Math.ceil((o.d / 2) / Math.tan((o.a * Math.PI) / 180)) + 3);
+    if (z.M == null) o.M = Math.ceil(o.d / Math.sin((o.a * Math.PI) / 180)) + 6;
+  }
   if (t === 'roff') { o.R = o.D; o.L = Math.ceil(Math.max(2 * o.R, 3 * o.O)); }
   if (t === 'boff') o.L = Math.max(12, Math.ceil(3 * o.O));
   return o;

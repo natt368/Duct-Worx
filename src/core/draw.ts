@@ -8,7 +8,7 @@ import { SHEET_WIDTH, type Layout } from './nest';
 import type { JobFitting, MatRow } from './report';
 import { SAFETY, TEST_PIECE } from './safety';
 import { solids } from './solid';
-import { ITEM_NAME, type Project } from './types';
+import { itemName, type Project } from './types';
 
 export type Style = 'cut' | 'net' | 'bend' | 'dim' | 'face' | 'room' | 'solid';
 export type LineOp = { p: Pt2[]; z?: 1; s: Style; f?: number };
@@ -123,7 +123,7 @@ export function planSheet(p: Project, c: Calc, date: string): Op[] {
     const face = i.type === 'out' ? faceOf(i) : null;
     const w = face?.w ?? (i.type === 'unit' ? 5 : 2), z = face?.d ?? (i.type === 'unit' ? 5 : 2);
     o.push({ p: box(i.x - w / 2, i.y - z / 2, w, z), z: 1, s: 'cut', f: i.type === 'unit' ? 0.55 : 1 });
-    t(`${i.type === 'out' ? '' : ITEM_NAME[i.type] + ' '}${whole(i.cfm)} CFM`, i, 0, (z * k) / 2 + 9);
+    t(`${i.type === 'out' ? '' : itemName(s, i.type) + ' '}${whole(i.cfm)} CFM`, i, 0, (z * k) / 2 + 9);
     if (i.name) t(i.name, i, 0, (-z * k) / 2 - 4);
     const sizes = i.type === 'fan' ? [i.open && `inlet ${i.open}`, i.out && `outlet ${i.out}`].filter(Boolean).join(', ') : '';
     if (sizes) t(sizes, i, 0, (z * k) / 2 + 17, 6);
@@ -200,7 +200,7 @@ export function viewSheet(p: Project, c: Calc, date: string): Op[] {
     const z = i.z ?? (i.type === 'fan' ? H - 2 : s.ductElevation);
     face([[i.x - 1, i.y - 1, z], [i.x + 1, i.y - 1, z], [i.x + 1, i.y + 1, z], [i.x - 1, i.y + 1, z]], 0.6);
     o.push(faces[faces.length - 1].op);
-    label(`${i.name || ITEM_NAME[i.type]} ${whole(i.cfm)} CFM`, i.x, i.y, z + 2);
+    label(`${i.name || itemName(s, i.type)} ${whole(i.cfm)} CFM`, i.x, i.y, z + 2);
   }
   for (const r of p.rooms) if (r.name) label(r.name, r.x + r.w / 2, r.y + r.h / 2, 0.5);
   o.push({ t: p.name + ': 3D view', x: 28, y: 576, sz: 14 }, { t: date, x: 764, y: 576, sz: 9, a: 'end' }, safetyLine());

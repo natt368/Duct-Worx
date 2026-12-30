@@ -4,7 +4,7 @@ import { remove, splitAir } from '../core/edit';
 import { whole } from '../core/format';
 import { roomAir } from '../core/report';
 import { parseSize } from '../core/sizing';
-import { ITEM_NAME, ROOM_USES, type Duct, type Item, type Opening, type Project, type Room } from '../core/types';
+import { ITEM_NAME, MACHINES, itemName, ROOM_USES, type Duct, type Item, type Opening, type Project, type Room } from '../core/types';
 import { useStore, type Selection } from '../state/store';
 import { Field } from './Field';
 import { Icon } from './Icon';
@@ -26,7 +26,7 @@ function Panel({ title, onClose, children }: { title: string; onClose: () => voi
 export function selectedName(project: Project, sel: Selection): string | null {
   if (!sel) return null;
   if (sel.kind === 'fitting') return sel.id in calc(project).F ? 'fitting' : null;
-  if (sel.kind === 'item') { const i = project.items.find((x) => x.id === sel.id); return i ? ITEM_NAME[i.type].toLowerCase() : null; }
+  if (sel.kind === 'item') { const i = project.items.find((x) => x.id === sel.id); return i ? itemName(project.settings, i.type).toLowerCase() : null; }
   if (sel.kind === 'room') return project.rooms.some((x) => x.id === sel.id) ? 'room' : null;
   if (sel.kind === 'opening') return project.openings.some((x) => x.id === sel.id) ? 'wall opening' : null;
   return project.ducts.some((x) => x.id === sel.id) ? 'duct' : null;
@@ -79,19 +79,29 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
       </Panel>
     );
   }
+  const dust = project.settings.system === 'dust';
   if (sel?.kind === 'item') {
     const o = project.items.find((x) => x.id === sel.id);
     if (o) return (
-      <Panel key={o.id} onClose={onClose} title={ITEM_NAME[o.type]}>
-        {num<Item>('items', o, 'cfm', 'Airflow, CFM')}
-        {o.type !== 'fan' && str<Item>('items', o, 'open', o.type === 'unit' ? 'Unit opening, in (14 or 20x12)' : 'Outlet size, in (24x12 or 14)', 'Same as the duct', sizeCheck)}
+      <Panel key={o.id} onClose={onClose} title={itemName(project.settings, o.type)}>
+        {dust && o.type === 'out' && (
+          <label className="field">Machine
+            <select value={MACHINES.some((m) => m.name === o.name) ? o.name : ''} onChange={(e) => { const m = MACHINES.find((x) => x.name === e.target.value); if (m) commit(patch<Item>('items', o.id, { name: m.name, cfm: m.cfm, open: m.port })); }}>
+              <option value="" disabled>Another machine</option>
+              {MACHINES.map((m) => <option key={m.name}>{m.name}</option>)}
+            </select>
+          </label>
+        )}
+        {num<Item>('items', o, 'cfm', dust && o.type === 'unit' ? 'Rated airflow, CFM' : 'Airflow, CFM')}
+        {o.type !== 'fan' && str<Item>('items', o, 'open', dust ? (o.type === 'unit' ? 'Collector inlet, in (6 or 8)' : 'Port size on the machine, in (4)') : o.type === 'unit' ? 'Unit opening, in (14 or 20x12)' : 'Outlet size, in (24x12 or 14)', 'Same as the duct', sizeCheck)}
+        {dust && o.type === 'out' && <p className="mut">Airflow and port are starting numbers. Use the maker's figures for your machine if you have them.</p>}
         {o.type === 'fan' && (
           <>
             {str<Item>('items', o, 'open', 'Inlet opening, in (24x24 or 18)', 'Not set', sizeCheck)}
             {str<Item>('items', o, 'out', 'Outlet opening, in (24x24 or 18)', 'Not set', sizeCheck)}
           </>
         )}
-        {o.type !== 'out' && (
+        {o.type !== 'out' && !dust && (
           <>
             <label className="field">Air blows
               <select value={o.dir ?? ''} onChange={(e) => commit(patch<Item>('items', o.id, { dir: (e.target.value || undefined) as Item['dir'] }))}>
@@ -107,7 +117,7 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
             <p className="mut">This turns the arrow on the drawings. It does not move any duct or change the sizes.</p>
           </>
         )}
-        {o.type === 'out' && (
+        {o.type === 'out' && !dust && (
           <>
             <p className="mut">The first number runs left to right on the plan. A size different from the duct adds a transition to the materials.</p>
             <p><button onClick={() => commit({ ...project, items: project.items.map((i) => { if (i.type !== 'out') return i; const n = { ...i, open: o.open }; if (!o.open) delete n.open; return n; }) })}>Use this size for all outlets</button></p>
@@ -118,7 +128,7 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
           <p><button onClick={() => commit({ ...project, items: project.items.map((i) => { if (i.type !== 'out') return i; const n = { ...i, z: o.z }; if (o.z === undefined) delete n.z; return n; }) })}>Use this height for all outlets</button></p>
         )}
         {str<Item>('items', o, 'name', 'Name', 'Optional')}
-        {o.type === 'unit' && <p><button onClick={() => commit(splitAir(project))} disabled={!project.items.some((i) => i.type === 'out')}>Split unit air evenly over outlets</button></p>}
+        {o.type === 'unit' && !dust && <p><button onClick={() => commit(splitAir(project))} disabled={!project.items.some((i) => i.type === 'out')}>Split unit air evenly over outlets</button></p>}
         {delButton}
       </Panel>
     );

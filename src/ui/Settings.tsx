@@ -1,3 +1,4 @@
+import { DUST_SAFETY } from '../core/safety';
 /* Every setting for the job, in one place. The Settings button opens it from any view. */
 import { SNAPS } from '../core/edit';
 import { THICKNESS } from '../core/fittings';
@@ -17,7 +18,7 @@ export function JobSettings() {
   const { preview, commit } = useStore.getState();
   const s = project.settings;
   const set = (change: Partial<Settings>) => commit({ ...project, settings: { ...s, ...change } });
-  type Num = { [K in keyof Settings]: Settings[K] extends number ? K : never }[keyof Settings];
+  type Num = { [K in keyof Settings]-?: Settings[K] extends number ? K : never }[keyof Settings];
   const setting = (k: Num, label: string, step?: number, disabled = false) => (
     <Field label={label} type="number" min={LIMITS[k][0]} max={LIMITS[k][1]} step={step} value={s[k]} disabled={disabled}
       onPreview={(v) => preview({ ...project, settings: { ...s, [k]: +v } })} onCommit={(v) => set({ [k]: +v })} />
@@ -29,7 +30,22 @@ export function JobSettings() {
         <h3>Building</h3>
         <div className="two">{setting('length', 'Length, ft')}{setting('width', 'Width, ft')}{setting('wallHeight', 'Wall height, ft')}</div>
       </section>
-      <section>
+      {s.system === 'dust' && (
+        <section>
+          <h3>Dust collection</h3>
+          <div className="two">
+            {([['running', 'Machines running at once', 1, 1, 50], ['minBranch', 'Slowest air in branches, ft/min', 4000, 1000, 8000], ['minMain', 'Slowest air in mains, ft/min', 3500, 1000, 8000]] as const).map(([k, label, def, min, max]) => (
+              <Field key={k} label={label} type="number" min={min} max={max} step={k === 'running' ? 1 : 100} value={s[k] ?? def}
+                check={(v) => (+v >= min && +v <= max && (k !== 'running' || Number.isInteger(+v)) ? null : `${k === 'running' ? 'A whole number' : 'A number'} from ${min} to ${max}`)}
+                onCommit={(v) => set({ [k]: +v })} />
+            ))}
+            {setting('ductElevation', 'Height to centre, ft')}
+            {setting('maxVelocity', 'Fastest air, ft/min', 50)}
+          </div>
+          <p className="mut">Keep a blast gate shut on every machine that is off. Duct is round, sized so the air stays fast enough to carry chips. {DUST_SAFETY}</p>
+        </section>
+      )}
+      {s.system !== 'dust' && <section>
         <h3>Duct sizing</h3>
         <div className="two">
           <label className="field">Duct shape
@@ -41,6 +57,15 @@ export function JobSettings() {
           {setting('friction', 'Friction, in. w.g.', 0.01)}
         </div>
         <p className="mut">Friction is the pressure lost in 100 ft of duct, in inches of water (w.g.). A lower number gives bigger, quieter duct.{s.shape === 'round' && ' Tallest duct is for rectangular duct only.'}</p>
+      </section>}
+      <section>
+        <h3>Branches off round duct</h3>
+        <label className="field">Branch fitting
+          <select value={s.branch ?? 'tee'} onChange={(e) => set({ branch: e.target.value as 'tee' | 'wye' })}>
+            <option value="tee">Straight 90° tap</option>
+            <option value="wye">45° Y with a 45° elbow</option>
+          </select>
+        </label>
       </section>
       <section>
         <h3>Sheet metal</h3>
@@ -63,10 +88,10 @@ export function JobSettings() {
           </>
         )}
       </section>
-      <section>
+      {s.system !== 'dust' && <section>
         <h3>Makeup air heating</h3>
         <div className="two">{setting('outsideTemp', 'Coldest outside, °C')}{setting('supplyTemp', 'Air off the unit, °C')}</div>
-      </section>
+      </section>}
       <PlanPicture />
       <section>
         <h3>Drawing</h3>

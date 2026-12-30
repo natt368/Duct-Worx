@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { DUST_SAFETY } from '../core/safety';
 import { exampleShop } from '../core/sample';
 import { readProject } from '../core/schema';
 import type { Record_ } from '../storage/db';
@@ -27,7 +28,27 @@ function Thumb({ text }: { text: string }) {
   } catch { return <span className="thumb" />; }
 }
 
-export function Home() {
+export type System = 'air' | 'dust';
+export const SYSTEM_NAME: Record<System, string> = { air: 'Makeup air', dust: 'Dust collection' };
+export const systemOf = (p: { settings: { system?: 'dust' } }): System => (p.settings.system === 'dust' ? 'dust' : 'air');
+const isDust = (text: string) => { try { return systemOf(readProject(text)) === 'dust'; } catch { return false; } };
+
+/** The landing page: pick which of the two you are designing. */
+export function Landing() {
+  return (
+    <Screen home>
+      <h2>What are you designing?</h2>
+      <div className="choices">
+        <a className="big go" href="#/air">Makeup air system</a>
+        <a className="big go" href="#/dust">Dust collection system</a>
+      </div>
+      <p className="mut">Makeup air blows fresh air into a building. Dust collection is the vacuum system that pulls chips and dust from wood shop machines. Each keeps its own projects.</p>
+      <InstallNote />
+    </Screen>
+  );
+}
+
+export function Home({ system }: { system: System }) {
   const { status } = useStore();
   const [list, setList] = useState<Record_[]>([]);
   const [files, setFiles] = useState<string[]>([]);
@@ -51,6 +72,7 @@ export function Home() {
     go(await importText(JSON.stringify(p), 'Example shop.ductworx'));
   });
 
+  const mine = list.filter((r) => isDust(r.text) === (system === 'dust'));
   return (
     <Screen
       home
@@ -60,12 +82,15 @@ export function Home() {
       onDrop={(e) => { e.preventDefault(); setOver(false); void upload(e.dataTransfer.files[0]); }}
     >
       {error && <p className="banner" role="alert">{error}</p>}
+      <p><a href="#/">‹ Makeup air or dust collection</a></p>
+      <h2>{SYSTEM_NAME[system]}</h2>
+      {system === 'dust' && <p className="mut">{DUST_SAFETY}</p>}
       <div className="choices">
-        <a className="big go" href="#/new">New project</a>
+        <a className="big go" href={'#/new/' + system}>New project</a>
         <button className="big" onClick={() => picker.current!.click()}>Open existing project</button>
         <input ref={picker} type="file" accept=".ductworx,.json" hidden onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ''; }} />
       </div>
-      <p className="mut">To upload a project, use Open existing project or drop the file anywhere on this page. <button className="link" onClick={example}>Try the example shop</button></p>
+      <p className="mut">To upload a project, use Open existing project or drop the file anywhere on this page.{system === 'air' && <> <button className="link" onClick={example}>Try the example shop</button></>}</p>
 
       <InstallNote />
 
@@ -93,9 +118,9 @@ export function Home() {
 
       <section aria-labelledby="recent-h">
         <h2 id="recent-h">Recent projects</h2>
-        {!list.length && <p className="mut">Nothing yet. Projects you open or create in this browser show up here.</p>}
+        {!mine.length && <p className="mut">Nothing yet. Projects you open or create in this browser show up here.</p>}
         <ul className="recent">
-          {list.map((r) => (
+          {mine.map((r) => (
             <li key={r.id}>
               <a href={`#/p/${r.id}`} tabIndex={-1} aria-hidden="true"><Thumb text={r.text} /></a>
               <div>

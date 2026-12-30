@@ -6,7 +6,7 @@ import { saver, useStore } from '../state/store';
 import { Backups } from './Backups';
 import { Screen } from './Header';
 import { Help } from './Help';
-import { Home } from './Home';
+import { Home, Landing } from './Home';
 import { NewProject } from './NewProject';
 import { Workspace } from './Workspace';
 
@@ -40,11 +40,12 @@ export function App() {
   }, []);
   const [page, id, view] = route;
   if (!ready) return <Screen><p>Opening…</p></Screen>;
-  if (page === 'new') return <NewProject />;
+  if (page === 'new') return <NewProject key={id} system={id === 'dust' ? 'dust' : 'air'} />;
   if (page === 'help') return <Screen onHelp><Help /></Screen>;
   if (page === 'backups') return <Screen><Backups /></Screen>;
   if (page === 'p' && id) return <Project key={id} id={id} view={view || 'plan'} />;
-  return <Home />;
+  if (page === 'air' || page === 'dust') return <Home key={page} system={page} />;
+  return <Landing />;
 }
 
 function Project({ id, view }: { id: string; view: string }) {

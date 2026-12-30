@@ -1,12 +1,12 @@
 /* Airflow, ported from prototype.html: split ducts at every joint, walk out from the unit, add up the outlets. */
-import { std } from './fittings';
-import { LOSS, friction, parseSize, sizeFor, velocityPressure, type Size } from './sizing';
+import { coneLength, std } from './fittings';
+import { LOSS, dustSize, friction, parseSize, sizeFor, velocityPressure, type Size } from './sizing';
 import type { Duct, Heading, Item, Params, Project } from './types';
 
 export interface XY { x: number; y: number }
 export interface Edge {
   a: XY; b: XY; di: number; duct: string; len: number; q: number;
-  used?: 1; to?: Node; s: Size; v: number; from: XY; end: XY; t0: number; t1: number;
+  flows: number[]; used?: 1; to?: Node; s: Size; v: number; from: XY; end: XY; t0: number; t1: number;
   tr: { at: number; L: number; a: number; b: number; f: string }[];
   te?: { L: number; a: number; b: number; f: string };
   g: number; tight: boolean; net: number; poly: XY[]; mid: XY;
@@ -15,6 +15,8 @@ export interface Edge {
 }
 export interface Node extends XY {
   es: Edge[]; own: number; kids: Edge[]; root?: 1; out?: 1; hit?: 1; inn?: Edge; par?: Node; sum: number; dp: number;
+  /** air of each machine or outlet at or past this joint */
+  flows: number[];
 }
 export interface PlanFitting { type: string; label: string; z: Params; par: Params; qty: number }
 /** A vertical piece: between two duct heights, or a drop to an outlet. */
@@ -27,7 +29,10 @@ export interface Riser {
 export interface Bend { n: XY; inDir: XY; outDir: XY; r: number; s: Size; z: number; f: string; duct: string }
 /** The piece of main at a branch or an end cap: from the joint to where the next fitting starts. */
 export interface Stub { n: XY; u: XY; len: number; s: Size; z: number; duct: string; cap: boolean; next?: Edge }
+/** A Y branch: it leaves the main at `from` along `lean`, then a 45° elbow squares it up along `out`. Feet. */
+export interface Wye { from: XY; lean: XY; end: number; turn: number; out: XY; to: XY; s: Size; z: number; f: string; elbow: string; duct: string }
 export interface Calc {
+  wyes: Wye[];
   stubs: Stub[];
   risers: Riser[];
   bends: Bend[];
@@ -65,12 +70,13 @@ export function blows(p: Project, i: Item): XY {
   const way = i.dir;
   if (way) return { x: way === 'right' ? 1 : way === 'left' ? -1 : 0, y: way === 'down' ? 1 : way === 'up' ? -1 : 0 };
   if (i.type === 'unit') {
-    /* along the duct that leaves it */
+    /* along the duct that leaves it; a dust collector pulls the other way */
+    const flip = p.settings.system === 'dust' ? -1 : 1;
     for (const d of p.ducts) {
       const [a, b] = ductEnds(d), far = a.x === i.x && a.y === i.y ? b : b.x === i.x && b.y === i.y ? a : null;
-      if (far) return { x: Math.sign(far.x - i.x), y: Math.sign(far.y - i.y) };
+      if (far) return { x: flip * Math.sign(far.x - i.x), y: flip * Math.sign(far.y - i.y) };
     }
-    return { x: 1, y: 0 };
+    return { x: flip, y: 0 };
   }
   /* a fan throws air out through the nearest wall */
   const gaps = [p.settings.length - i.x, p.settings.width - i.y, i.x, i.y], k = gaps.indexOf(Math.min(...gaps));
@@ -81,7 +87,7 @@ export function calc(p: Project): Calc {
   const set = p.settings;
   const pts: XY[] = [...p.ducts.flatMap(ductEnds), ...p.items.filter((i) => i.type !== 'fan')];
   const N: Record<string, Node> = {}, E: Edge[] = [], seen: Record<string, 1> = {};
-  const node = (z: XY): Node => (N[key(z)] ??= { x: z.x, y: z.y, es: [], own: 0, kids: [], sum: 0, dp: 0 });
+  const node = (z: XY): Node => (N[key(z)] ??= { x: z.x, y: z.y, es: [], own: 0, kids: [], sum: 0, dp: 0, flows: [] });
 
   p.ducts.forEach((d, di) => {
     const u: Record<string, XY> = {};
@@ -91,7 +97,7 @@ export function calc(p: Project): Calc {
       const a = l[i - 1], b = l[i], k = key(a) + '|' + key(b);
       if (seen[k]) continue;
       seen[k] = 1;
-      const e = { a, b, di, duct: d.id, len: Math.abs(a.x - b.x) + Math.abs(a.y - b.y), q: 0, z: d.z ?? set.ductElevation, loss: 0 } as Edge;
+      const e = { a, b, di, duct: d.id, len: Math.abs(a.x - b.x) + Math.abs(a.y - b.y), q: 0, z: d.z ?? set.ductElevation, loss: 0, flows: [] as number[] } as Edge;
       E.push(e);
       for (const z of [a, b]) node(z).es.push(e);
     }
@@ -100,9 +106,10 @@ export function calc(p: Project): Calc {
     if (i.type !== 'fan') {
       const n = node(i);
       if (i.type === 'unit') n.root = 1;
-      else { n.own += i.cfm; n.out = 1; }
+      else { n.own += i.cfm; n.out = 1; n.flows.push(i.cfm); }
     }
 
+  const dust = set.system === 'dust';
   const Q = Object.values(N).filter((n) => n.root);
   Q.forEach((n) => (n.hit = 1));
   let loop = false;
@@ -115,12 +122,22 @@ export function calc(p: Project): Calc {
     }
   for (let i = Q.length - 1; i >= 0; i--) {
     const n = Q[i];
-    n.sum = n.own + n.kids.reduce((s, e) => s + e.q, 0);
-    if (n.inn) n.inn.q = n.sum;
+    n.flows.push(...n.kids.flatMap((e) => e.flows));
+    /* with blast gates, a dust main only ever carries the machines that are running: allow for the biggest ones */
+    n.sum = dust ? [...n.flows].sort((a, b) => b - a).slice(0, set.running ?? 1).reduce((s, q) => s + q, 0) : n.own + n.kids.reduce((s, e) => s + e.q, 0);
+    if (n.inn) { n.inn.q = n.sum; n.inn.flows = n.flows; }
   }
+  /* a dust branch to one machine matches that machine's port; anything else is sized to keep chips moving */
+  const dustFor = (q: number, flows: number[], port?: Size): Size =>
+    flows.length === 1 && port?.r ? port : dustSize(q, flows.length > 1 ? set.minMain ?? 3500 : set.minBranch ?? 4000);
+  const portPast = (n: Node | undefined): Size | undefined => {
+    if (!n) return;
+    for (const i of p.items) if (i.type === 'out' && i.open && key(i) === key(n)) return parseSize(i.open) ?? undefined;
+    return n.kids.length === 1 ? portPast(n.kids[0].to) : undefined;
+  };
   for (const e of E) {
     const o = p.ducts[e.di];
-    e.s = (o.size && parseSize(o.size)) || sizeFor(e.q, o.shape ? { ...set, shape: o.shape } : set);
+    e.s = (o.size && parseSize(o.size)) || (dust && e.q ? dustFor(e.q, e.flows, portPast(e.to)) : sizeFor(e.q, o.shape ? { ...set, shape: o.shape } : set));
     e.v = e.q / e.s.area;
   }
 
@@ -130,8 +147,10 @@ export function calc(p: Project): Calc {
   let worst = 0;
 
   /* fittings: every joint becomes real pieces, and their lengths come off the straight duct */
-  const put = (type: string, z: Params, label: string) => {
-    const q = (F[label] ??= { type, label, z, par: { ...std(type, z), ...p.fittingOverrides[label], ...z }, qty: 0 });
+  /* `free` fittings let the sizes set by hand in Fittings win over the ones from the plan */
+  const put = (type: string, z: Params, label: string, free = false) => {
+    const own = p.fittingOverrides[label];
+    const q = (F[label] ??= { type, label, z, par: free ? { ...std(type, { ...z, ...own }), ...z, ...own } : { ...std(type, z), ...own, ...z }, qty: 0 });
     q.qty++;
     return q;
   };
@@ -159,7 +178,7 @@ export function calc(p: Project): Calc {
   };
   const later: { n: Node; e: Edge; c: Edge; rc: number; f: string }[] = [];
 
-  const risers: Riser[] = [], bends: Bend[] = [], stubs: Stub[] = [];
+  const risers: Riser[] = [], bends: Bend[] = [], stubs: Stub[] = [], wyes: Wye[] = [];
   /* item heights by joint: only items with their own height make a drop or riser */
   const itemZ: Record<string, number> = {};
   for (const i of p.items) if (i.type !== 'fan' && i.z !== undefined) itemZ[key(i)] = i.z;
@@ -202,7 +221,7 @@ export function calc(p: Project): Calc {
     let drop = 0, fall: Riser | undefined;
     const dz = n.out ? itemZ[key(n)] : undefined;
     if (dz !== undefined && differs(dz, e.z)) {
-      const own = k.length ? sizeFor(n.own, set) : e.s;
+      const own = !k.length ? e.s : dust ? dustFor(n.own, [n.own]) : sizeFor(n.own, set);
       const r = vertical(n, e.z, dz, own, n.own, e.duct, u, undefined);
       drop = lossIn(r, n.own);
       if (!k.length) fall = r;
@@ -238,12 +257,46 @@ export function calc(p: Project): Calc {
       continue;
     }
     const st = k.find((c) => vert(c) === vert(e)), br = k.filter((c) => c !== st);
-    const m = br.length ? Math.max(...br.map((c) => c.s.w)) / 24 + 0.25 : 0;
-    if (st) start(st, e.s, m);
+    const isY = (c: Edge) => set.branch === 'wye' && !!e.s.r && !!c.s.r && !differs(c.z, e.z);
+    const tees = br.filter((c) => !isY(c)), ys = br.filter(isY);
+    let m = tees.length ? Math.max(...tees.map((c) => c.s.w)) / 24 + 0.25 : 0, before = 0, redLen = 0;
+    ys.forEach((c, i) => {
+      /* the first Y also takes the step down to the next size of main */
+      const step = i === 0 && st && st.s.r && !differs(st.z, e.z) ? st.s.w : e.s.w;
+      const sz = (x: number) => x + '"';
+      const q = put('wye', { A: e.s.w, B: step, d: c.s.w, a: 45 },
+        step === e.s.w ? `Y branch, ${sz(c.s.w)} branch on ${e.s.t}` : `Y branch, ${e.s.t} out × ${sz(step)} in × ${sz(c.s.w)} branch`, true);
+      const { A, B, d, a, L, M } = q.par, ang = (a * Math.PI) / 180, phi = 90 - a, v = dir(c);
+      const elbow = phi > 0 ? put('relb', { D: d, a: phi }, `${phi}° round elbow, ${sz(d)}`) : null;
+      const turn = elbow ? (elbow.par.R / 12) * Math.tan((phi * Math.PI) / 360) : 0;
+      const end = A / 24 / Math.sin(ang) + L / 12, back = (end + turn) * Math.cos(ang), side = (end + turn) * Math.sin(ang) + turn;
+      const centre = -back + A / 24 / Math.tan(ang);
+      before = Math.max(before, M / 24 - centre);
+      m = Math.max(m, M / 24 + centre);
+      if (Math.abs(A - B) > 1e-6 && st && !redLen) redLen = coneLength(A, B) / 12;
+      const lean = { x: u.x * Math.cos(ang) + v.x * Math.sin(ang), y: u.y * Math.cos(ang) + v.y * Math.sin(ang) };
+      const from = { x: n.x - u.x * back, y: n.y - u.y * back }, to = { x: n.x + v.x * side, y: n.y + v.y * side };
+      const size = { ...c.s, w: d };
+      wyes.push({ from, lean, end, turn, out: v, to, s: size, z: e.z, f: q.label, elbow: elbow?.label ?? q.label, duct: c.duct });
+      const corner = { x: from.x + lean.x * (end + turn), y: from.y + lean.y * (end + turn) };
+      shapes.push({ f: q.label, p: quad(from, lean, 0, end, d, d) });
+      shapes.push({ f: elbow?.label ?? q.label, p: quad(from, lean, end, end + turn, d, d) });
+      shapes.push({ f: elbow?.label ?? q.label, p: quad(corner, v, 0, turn, d, d) });
+      c.t0 = side;
+    });
+    before = Math.max(0, before);
+    m = Math.max(0, m);
+    if (before) { e.t1 = before; stubs.push({ n: { x: n.x, y: n.y }, u: { x: -u.x, y: -u.y }, len: before, s: e.s, z: e.z, duct: e.duct, cap: false, next: e }); }
+    if (st && redLen) {
+      const q = wyes[wyes.length - ys.length];
+      shapes.push({ f: q.f, p: quad(n, u, m, m + redLen, e.s.w, st.s.w) });
+      st.t0 = m + redLen;
+      st.tr.push({ at: m, L: redLen, a: e.s.w, b: st.s.w, f: q.f });
+    } else if (st) start(st, e.s, m);
     else cap(e.s);
-    if (m) shapes.push({ p: quad(n, u, 0, m, e.s.w, e.s.w) });
+    if (m || before) shapes.push({ p: quad(n, u, -before, m, e.s.w, e.s.w) });
     if (m || !st) stubs.push({ n: { x: n.x, y: n.y }, u, len: m, s: e.s, z: e.z, duct: e.duct, cap: !st, ...(st && { next: st }) });
-    for (const c of br) {
+    for (const c of tees) {
       const h = e.s.w / 24;
       let q: PlanFitting | null = null;
       if (e.s.r && c.s.r) q = put('tap', { D: e.s.w, d: c.s.w }, `Round branch, ${c.s.t} on ${e.s.t}`);
@@ -256,6 +309,11 @@ export function calc(p: Project): Calc {
     }
   }
 
+  /* a blast gate at every machine */
+  if (dust) for (const i of p.items) {
+    const n = i.type === 'out' ? N[key(i)] : undefined;
+    if (n?.hit && n.inn) add(`Blast gate, ${(portPast(n) ?? n.inn.s).t}`);
+  }
   for (const { c, e, rc } of climbs) {
     if (c) { c.t0 += rc; c.tr.forEach((t) => (t.at += rc)); }
     if (e && !e.te) e.t1 = Math.max(e.t1, rc);
@@ -293,5 +351,5 @@ export function calc(p: Project): Calc {
     shapes.push({ f, p: [...arc(r1 + w), ...arc(Math.max(0, r1 - w), 1)] });
     bends.push({ n: { x: n.x, y: n.y }, inDir: u, outDir: v, r: r1, s: e.s, z: e.z, f, duct: e.duct });
   }
-  return { E, N, counts, F, shapes, loop, worst, risers, bends, stubs };
+  return { E, N, counts, F, shapes, loop, worst, risers, bends, stubs, wyes };
 }

@@ -13,7 +13,7 @@ const click = async (page: Page, x: number, y: number) => { const p = await at(p
 const tool = (page: Page, name: string) => page.getByRole('toolbar').getByRole('button', { name }).click();
 
 async function newProject(page: Page, name: string) {
-  await page.goto('./');
+  await page.goto('./#/air');
   await page.getByRole('link', { name: 'New project' }).click();
   await page.getByLabel('Project name').fill(name);
   await page.getByRole('button', { name: 'Create project' }).click();
@@ -101,7 +101,7 @@ test('connected folder: saves real files and never overwrites a change made else
   const context = await chromium.launchPersistentContext(info.outputPath('profile'), { baseURL, viewport });
   const page = context.pages()[0] ?? (await context.newPage());
   await page.addInitScript(fakePicker);
-  await page.goto('./');
+  await page.goto('./#/air');
   await page.getByRole('button', { name: 'Connect a folder' }).click();
   await expect(page.getByText('connected')).toBeVisible();
   await newProject(page, 'Bay 2');
@@ -128,7 +128,7 @@ test('connected folder: saves real files and never overwrites a change made else
 });
 
 test('example shop: drag, undo, fittings, materials', async ({ page }) => {
-  await page.goto('./');
+  await page.goto('./#/air');
   await page.getByRole('button', { name: 'Try the example shop' }).click();
   await expect(page.getByText('4,000 CFM makeup air')).toBeVisible();
   await page.getByRole('button', { name: 'Fit' }).click();
@@ -147,7 +147,7 @@ test('example shop: drag, undo, fittings, materials', async ({ page }) => {
   await page.screenshot({ path: 'test-results/materials.png' });
   const all = await download(page, async () => { await page.getByRole('button', { name: /^Export/ }).click(); await page.getByRole('button', { name: 'All fitting patterns (DXF)' }).click(); });
   expect(all.name).toMatch(/\.zip$/);
-  await page.goto('./');
+  await page.goto('./#/air');
   await page.screenshot({ path: 'test-results/home.png' });
 });
 
@@ -155,7 +155,7 @@ test('3D view: same job, same selection, edits show in both', async ({ page }) =
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
-  await page.goto('./');
+  await page.goto('./#/air');
   await page.getByRole('button', { name: 'Try the example shop' }).click();
   await expect(page.getByText('4,000 CFM makeup air')).toBeVisible();
   await page.getByRole('button', { name: '3D', exact: true }).click();
@@ -181,7 +181,7 @@ test('3D view: same job, same selection, edits show in both', async ({ page }) =
 });
 
 const example = async (page: Page) => {
-  await page.goto('./');
+  await page.goto('./#/air');
   await page.getByRole('button', { name: 'Try the example shop' }).click();
   await expect(page.getByText('4,000 CFM makeup air')).toBeVisible();
 };
@@ -199,13 +199,13 @@ const reachable = (page: Page, name: string) => button(page, name).evaluate((el)
 });
 
 test('Settings and Help are in the same spot on every page, and Settings holds every job setting', async ({ page }) => {
-  await page.goto('./');
+  await page.goto('./#/air');
   const help = page.getByRole('link', { name: 'Help' });
   const lettered = () => page.evaluate(async () => { await document.fonts.ready; });
   await lettered();
   const spot = await help.boundingBox();
   for (const where of ['#/new', '#/help', '#/p/missing']) {
-    await page.goto('./' + where);
+    await page.goto('./' + (where || '#/air'));
     await lettered();
     expect(await help.boundingBox()).toEqual(spot);
   }
@@ -392,7 +392,7 @@ test('floor plan picture: add a PDF, set the scale by two points, keep it after 
 test('works without internet after the first visit, 3D and PDF floor plans included', async ({ page, context }) => {
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
-  await page.goto('./');
+  await page.goto('./#/air');
   await expect(page.getByText('Ready to work without internet.')).toBeVisible();
   await context.setOffline(true);
   await page.reload();
@@ -413,7 +413,7 @@ test('backups: restore an earlier version, undo it, or open it as a copy', async
   const context = await chromium.launchPersistentContext(info.outputPath('profile'), { baseURL, viewport });
   const page = context.pages()[0] ?? (await context.newPage());
   await page.addInitScript(fakePicker);
-  await page.goto('./');
+  await page.goto('./#/air');
   await page.getByRole('button', { name: 'Connect a folder' }).click();
   await expect(page.getByText('connected')).toBeVisible();
   await newProject(page, 'Bay 3');
@@ -539,7 +539,7 @@ test('outlet size: typed inches change the outlet drawn on the plan', async ({ p
 });
 
 test('manual: opens from Help with every picture, with and without internet', async ({ page, context }) => {
-  await page.goto('./');
+  await page.goto('./#/air');
   await expect(page.getByText('Ready to work without internet.')).toBeVisible();
   await page.reload();
   const whole = () => page.evaluate(() => Promise.all([...document.images].map((i) => i.decode())).then(() => document.images.length));
@@ -618,4 +618,38 @@ test('fans and the makeup unit can be dragged fully outside the building', async
   await expect(page.getByTestId('flow').nth(1)).toHaveAttribute('transform', /^rotate\(0 -5 /);
   await page.getByRole('button', { name: /to check|No problems/ }).click();
   await expect(page.getByText('outside the building walls')).toHaveCount(0);
+});
+
+test('dust collection: its own page, machines with ports, a Y branch and blast gates', async ({ page }) => {
+  await page.goto('./');
+  await page.getByRole('link', { name: 'Dust collection system' }).click();
+  await page.getByRole('link', { name: 'New project' }).click();
+  await page.getByLabel('Project name').fill('Carpenter shop');
+  await page.getByRole('button', { name: 'Create project' }).click();
+  await page.getByRole('button', { name: 'Fit' }).click();
+  await expect(page.getByRole('toolbar').getByRole('button', { name: 'Exhaust fan' })).toHaveCount(0);
+  await tool(page, 'Collector');
+  await click(page, 5, 20);
+  await tool(page, 'Duct');
+  await click(page, 5, 20);
+  await click(page, 45, 20);
+  await tool(page, 'Duct');
+  await click(page, 25, 20);
+  await click(page, 25, 30);
+  await tool(page, 'Machine');
+  await click(page, 45, 20);
+  await tool(page, 'Machine');
+  await click(page, 25, 30);
+  await page.locator('aside select').first().selectOption('Planer');
+  await expect(page.getByText('800 CFM', { exact: true }).first()).toBeVisible();
+  await page.getByRole('link', { name: 'Materials' }).click();
+  await expect(page.getByText(/^Y branch/).first()).toBeVisible();
+  await expect(page.getByRole('cell', { name: 'Blast gate, 6"' })).toBeVisible();
+  await expect(page.getByRole('cell', { name: '45° round elbow, 6"' })).toBeVisible();
+  await expect(page.getByTestId('status')).toHaveText('Saved in this browser only');
+  await page.getByRole('link', { name: '‹ Projects' }).click();
+  await expect(page.getByRole('link', { name: 'Carpenter shop', exact: true })).toBeVisible();
+  await page.getByRole('link', { name: '‹ Makeup air or dust collection' }).click();
+  await page.getByRole('link', { name: 'Makeup air system' }).click();
+  await expect(page.getByText('Nothing yet.')).toBeVisible();
 });

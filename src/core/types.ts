@@ -12,6 +12,12 @@ export interface Settings {
   bendOn: boolean; kFactor: number; bendRadius: number;
   /** length of a 4 ft wide sheet, inches: 96 or 120 */
   sheet: number;
+  /** a dust collection job; blank = makeup air */
+  system?: 'dust';
+  /** branches off round duct: a straight 90° tap, or a 45° Y with a 45° elbow. blank = tap */
+  branch?: 'tee' | 'wye';
+  /** dust only: how many machines run at once, and the slowest air that still carries chips, ft/min */
+  running?: number; minBranch?: number; minMain?: number;
 }
 export const ROOM_USES = ['shop', 'wash bay', 'office', 'storage', 'paint', 'other'] as const;
 export interface Room {
@@ -60,5 +66,15 @@ export interface Project {
 export interface Background { data: string; w: number; h: number; x: number; y: number; ftPerPx: number; fade: number }
 
 export const ITEM_NAME: Record<ItemType, string> = { unit: 'Makeup air unit', out: 'Air outlet', fan: 'Exhaust fan' };
+const DUST_NAME: Record<ItemType, string> = { unit: 'Dust collector', out: 'Machine', fan: 'Exhaust fan' };
+export const itemName = (s: Settings, t: ItemType): string => (s.system === 'dust' ? DUST_NAME : ITEM_NAME)[t];
+/** Settings a new dust collection job starts with. */
+export const DUST: Partial<Settings> = { system: 'dust', shape: 'round', branch: 'wye', running: 1, minBranch: 4000, minMain: 3500, maxVelocity: 6000 };
+/** Usual woodshop machines. Starting numbers only: the maker's figures for the machine come first. */
+export const MACHINES: { name: string; cfm: number; port: string }[] = [
+  { name: 'Table saw', cfm: 400, port: '4' }, { name: 'Miter saw', cfm: 400, port: '4' }, { name: 'Band saw', cfm: 400, port: '4' },
+  { name: 'Jointer', cfm: 450, port: '4' }, { name: 'Planer', cfm: 800, port: '6' }, { name: 'Drum sander', cfm: 550, port: '5' },
+  { name: 'Router table', cfm: 400, port: '4' }, { name: 'Shaper', cfm: 550, port: '5' }, { name: 'Floor sweep', cfm: 400, port: '4' },
+];
 export const WEIGHT_PER_FT2: Record<number, number> = { 26: 0.906, 24: 1.156, 22: 1.406, 20: 1.656, 18: 2.156 };
 export const newId = (): string => crypto.randomUUID();

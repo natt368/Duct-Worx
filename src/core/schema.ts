@@ -9,7 +9,7 @@ export const DEFAULTS: Settings = {
 };
 export const LIMITS: Record<string, [number, number]> = {
   length: [10, 600], width: [10, 600], wallHeight: [7, 60], maxDuctHeight: [6, 60], friction: [0.02, 0.5],
-  maxVelocity: [300, 4000], ductElevation: [0, 60], seam: [0, 3], end: [0, 6], outsideTemp: [-60, 40], supplyTemp: [-20, 60], snap: [0, 120], kFactor: [0.2, 0.5], bendRadius: [0, 0.5],
+  maxVelocity: [300, 8000], ductElevation: [0, 60], seam: [0, 3], end: [0, 6], outsideTemp: [-60, 40], supplyTemp: [-20, 60], snap: [0, 120], kFactor: [0.2, 0.5], bendRadius: [0, 0.5],
 };
 export const GAUGES = [26, 24, 22, 20, 18];
 
@@ -37,6 +37,8 @@ const projectSchema = z.object({
     seam: limited('seam'), end: limited('end'), outsideTemp: limited('outsideTemp'), supplyTemp: limited('supplyTemp'), snap: limited('snap'),
     bendOn: z.boolean().default(false), kFactor: limited('kFactor'), bendRadius: limited('bendRadius'),
     sheet: z.union([z.literal(96), z.literal(120)]).default(120),
+    system: z.literal('dust').optional(), branch: z.enum(['tee', 'wye']).optional(), running: z.number().int().min(1).max(50).optional(),
+    minBranch: num.min(1000).max(8000).optional(), minMain: num.min(1000).max(8000).optional(),
   }),
   rooms: z.array(z.object({ id, name: text, x: coord, y: coord, w: num.positive().max(10000), h: num.positive().max(10000),
     ceiling: num.min(1).max(60).optional(), use: z.enum(ROOM_USES).optional(), cfm: num.min(0).max(1e7).optional(), ach: num.min(0).max(1000).optional() })).max(2000),

@@ -35,6 +35,12 @@ const HINT: Record<string, string> = {
   scale: 'Set the scale: tap two points on the picture that you know the real distance between.',
 };
 
+const DUST_HINT: Record<string, string> = {
+  duct: 'Drag from the collector or an existing duct toward the machines, or tap the start, then the end.',
+  out: 'Tap where the machine sits. Near a duct, it snaps on.',
+  unit: 'Tap where the dust collector goes. It can be outside the walls.',
+};
+
 /** What the typed length means, in feet and inches: 12.6 is not 12 ft 6 in. */
 function reads(kind: Draw['kind'], text: string): string {
   const parts = kind === 'room' ? text.split(/[x×]/i) : [text];
@@ -200,7 +206,9 @@ export function Plan() {
       const there = itemAt(project, tool, at, Math.max(0.5, reach));
       if (there) { useStore.setState({ sel: { kind: 'item', id: there.id }, tool: 'select' }); return; }
       const id = newId();
-      st.commit({ ...project, items: [...project.items, { id, type: tool, x: at.x, y: at.y, cfm: DEFAULT_CFM[tool], name: '' }] });
+      /* a new machine starts as a table saw, a collector at a small shop size; both are changed in the panel */
+      const start = s.system === 'dust' ? (tool === 'out' ? { cfm: 400, name: 'Table saw', open: '4' } : { cfm: 1200, name: '' }) : { cfm: DEFAULT_CFM[tool], name: '' };
+      st.commit({ ...project, items: [...project.items, { id, type: tool, x: at.x, y: at.y, ...start }] });
       useStore.setState({ sel: { kind: 'item', id }, tool: 'select' });
       return;
     }
@@ -310,7 +318,7 @@ export function Plan() {
           </g>
         )}
       </svg>
-      <TopStrip hint={empty && tool === 'select' ? 'To start, choose Makeup unit and tap where it goes. Then choose Duct and drag from the unit.' : (tool === 'connect' && said) || HINT[tool]} />
+      <TopStrip hint={empty && tool === 'select' ? (s.system === 'dust' ? 'To start, choose Collector and tap where it goes. Then choose Duct and drag from it toward the machines.' : 'To start, choose Makeup unit and tap where it goes. Then choose Duct and drag from the unit.') : (tool === 'connect' && said) || (s.system === 'dust' && DUST_HINT[tool]) || HINT[tool]} />
       <BottomStrip>
         {draw?.kind === 'scale' && draw.done && (
           <form className="exact" onSubmit={(e) => { e.preventDefault(); applyScale(); }}>
