@@ -14,6 +14,8 @@ export interface Edge {
   g: number; tight: boolean; net: number; poly: XY[]; mid: XY;
   /** duct centre height, ft, and pressure lost in any riser at its start */
   z: number; loss: number;
+  /** the first section of the straight pipe this one carries on, with nothing cut between them */
+  pipe?: Edge;
 }
 export interface Node extends XY {
   es: Edge[]; own: number; kids: Edge[]; root?: 1; out?: 1; hit?: 1; inn?: Edge; par?: Node; sum: number; dp: number;
@@ -28,6 +30,8 @@ export interface Riser {
   x: number; y: number; z0: number; z1: number; s: Size; duct: string; label: string;
   /** heading arriving at the bottom/top elbow, and leaving the second one (none for a drop) */
   inDir: XY; outDir?: XY; rc: number; net: number; tight: boolean;
+  /** for one at a unit: the unit's middle, and how far out from it the riser stands */
+  node?: XY; off?: number;
 }
 /** A level elbow, for drawing in 3D. */
 export interface Bend { n: XY; inDir: XY; outDir: XY; r: number; s: Size; z: number; f: string; duct: string }
@@ -252,7 +256,7 @@ function one(p: Project, second: boolean): Calc {
   };
   for (const e of E) {
     const o = p.ducts[e.di];
-    e.s = (o.size && parseSize(o.size)) || (dust && e.q ? dustFor(e.q, e.flows, portPast(e.to)) : sizeFor(e.q, o.shape ? { ...set, shape: o.shape } : set));
+    e.s = (o.size && parseSize(o.size)) || (dust && !second && e.q ? dustFor(e.q, e.flows, portPast(e.to)) : sizeFor(e.q, o.shape ? { ...set, shape: o.shape } : set));
     e.v = e.q / e.s.area;
   }
 
@@ -336,9 +340,14 @@ function one(p: Project, second: boolean): Calc {
         else { c.t0 = face; add('Unit connection, ' + c.s.t); }
         const z = itemZ[key(n)];
         if (z !== undefined && differs(z, c.z)) {
-          const r = vertical(n, z, c.z, c.s, c.q, c.duct, dir(c), dir(c));
+          const r = vertical(n, z, c.z, c.s, c.q, c.duct, dir(c), dir(c)), u = dir(c);
+          /* out of the side, an elbow up or down, the riser, and an elbow back level: two elbow radii of level run */
+          /* a riser too short for its elbows (warned about) has them drawn squeezed, so the run allows for that */
+          const rr = Math.min(r.rc, Math.abs(c.z - z) / 2);
+          r.node = { x: n.x, y: n.y }; r.off = face + rr;
+          r.x = n.x + u.x * r.off; r.y = n.y + u.y * r.off;
           c.loss = lossIn(r, c.q);
-          climbs.push({ c, rc: r.rc });
+          climbs.push({ c, rc: 2 * rr });
         }
       }
       continue;
@@ -357,6 +366,7 @@ function one(p: Project, second: boolean): Calc {
       else climbs.push({ e, rc: r.rc });
     }
     if (n.out && !n.loose) worst = Math.max(worst, n.dp + drop);
+    if (n.out && !n.loose && !dust && k.length && dz === undefined) add(`Outlet opening in the side of the duct, ${(open[key(n)] ?? sizeFor(n.own, set)).t} (cut on site)`);
     /* ducts leaving at another height climb or fall here */
     for (const c of k)
       if (differs(c.z, e.z)) {
@@ -453,7 +463,11 @@ function one(p: Project, second: boolean): Calc {
       shapes.push({ f: q.f, p: quad(n, u, m, m + redLen, e.s.w, st.s.w) });
       st.t0 = m + redLen;
       st.tr.push({ at: m, L: redLen, a: e.s.w, b: st.s.w, f: q.f });
-    } else if (st) start(st, e.s, m);
+    } else if (st) {
+      start(st, e.s, m);
+      /* the main carries on through a saddle or an outlet: the same pipe, not a new one */
+      if (!ys.length && st.s.t === e.s.t && !differs(st.z, e.z) && !st.tr.length) st.pipe = e.pipe ?? e;
+    }
     else cap(e.s);
     if (m || before) shapes.push({ p: quad(n, u, -before, m, e.s.w, e.s.w) });
     if (m || !st) stubs.push({ n: { x: n.x, y: n.y }, u, len: m, s: e.s, z: e.z, duct: e.duct, cap: !st, ...(st && { next: st }) });
@@ -495,13 +509,14 @@ function one(p: Project, second: boolean): Calc {
   /* a drop or riser seen from above: its elbow covers the run from where the duct stops to past the turn */
   for (const r of risers)
     for (const e of E) {
-      const into = e.end.x === r.x && e.end.y === r.y && e.z === r.z0;
-      if (!into && !(r.outDir && e.from.x === r.x && e.from.y === r.y && e.z === r.z1)) continue;
+      const at = r.node ?? r, into = !r.node && e.end.x === at.x && e.end.y === at.y && e.z === r.z0;
+      if (!into && !(r.outDir && e.from.x === at.x && e.from.y === at.y && e.z === r.z1)) continue;
       const d = dir(e), side = into ? r.inDir : r.outDir!;
       if (!same(d, side)) continue;
       /* a branch or transition already fills the rest of the way */
       const reach = into ? e.t1 * e.g : Math.min(e.t0 * e.g, ...e.tr.map((t) => t.at * e.g));
-      shapes.push({ f: r.label, p: quad(r, into ? { x: -d.x, y: -d.y } : d, -r.s.w / 24, reach, r.s.w, r.s.w) });
+      /* at a unit the elbow starts at the side of the box */
+      shapes.push({ f: r.label, p: quad(at, into ? { x: -d.x, y: -d.y } : d, r.node ? r.off! - Math.min(r.rc, Math.abs(r.z1 - r.z0) / 2) : -r.s.w / 24, reach, r.s.w, r.s.w) });
     }
   for (const { n, e, c, rc, f } of later) {
     const u = dir(e), v = dir(c), r1 = rc * Math.min(e.g, c.g), w = e.s.w / 24;

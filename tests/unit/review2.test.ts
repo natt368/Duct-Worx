@@ -1,0 +1,66 @@
+import { describe, expect, it } from 'vitest';
+import { calc } from '../../src/core/calc';
+import { make, std } from '../../src/core/fittings';
+import { materials, summarize } from '../../src/core/report';
+import { DEFAULTS, newProject } from '../../src/core/schema';
+import { toFace, type Project } from '../../src/core/types';
+
+/** A 40 × 30 building with a makeup air unit at (5, 10) and one straight round run along y = 10. */
+const job = (pieces: number[], cfm = 800): Project => {
+  const p = newProject('t', { shape: 'round', length: 60, width: 30 });
+  p.items.push({ id: 'u', type: 'unit', x: 5, y: 10, cfm, name: '' });
+  let x = 5;
+  pieces.forEach((len, i) => { p.ducts.push({ id: 'd' + i, x1: x, y1: 10, x2: x + len, y2: 10 }); x += len; });
+  p.items.push({ id: 'o', type: 'out', x, y: 10, cfm, name: '' });
+  return p;
+};
+const lengths = (p: Project) => +(materials(p, calc(p))[0][1].match(/\((\d+) ×/)![1]);
+
+describe('Opus math review fixes', () => {
+  it('a straight run drawn in pieces is one pipe, cut from whole 10 ft lengths', () => {
+    expect(lengths(job([6, 6, 6, 6, 8.5]))).toBe(lengths(job([32.5])));
+  });
+  it('an outlet sitting on a run does not cut the pipe, and gets its opening listed', () => {
+    const p = job([16, 16]);
+    p.items.push({ id: 'mid', type: 'out', x: 21, y: 10, cfm: 0.0001, name: '' });
+    const c = calc(p), rows = materials(p, c);
+    expect(rows.some((r) => r[0].startsWith('Outlet opening in the side of the duct'))).toBe(true);
+    expect(lengths(p)).toBe(lengths(job([32])));
+  });
+  it('a riser at the unit leaves the side of the box: two elbow radii of level run, then the duct', () => {
+    const p = job([30]);
+    p.items[0].z = 3; p.settings.ductElevation = 13;
+    const c = calc(p), e = c.E[0], r = c.risers.find((v) => v.node)!;
+    expect(r.off).toBeCloseTo(2.5 + r.rc, 6);
+    expect(e.t0).toBeCloseTo(2.5 + 2 * r.rc, 6);
+    expect(r.net).toBeCloseTo(10 - 2 * r.rc, 6);
+  });
+  it('warns when a joint sits inside a big collector box', () => {
+    const p = job([3, 20]);
+    p.items[0].w = 10; p.items[0].d = 10;
+    expect(toFace(p.items[0], { x: 1, y: 0 })).toBe(5);
+    expect(summarize(p, calc(p)).problems.some((q) => /inside the unit box/.test(q.text))).toBe(true);
+  });
+  it('the square offset keeps its full width all the way through', () => {
+    const f = make('boff', std('boff', { W: 20, H: 14, O: 8, L: 24 }), { ...DEFAULTS, seam: 0, end: 0 });
+    const cheek = f.F.filter((face) => face.every((q) => q[2] === 0));
+    /* each floor quad spans low edge to high edge: its square width is the duct width */
+    for (const q of cheek) {
+      const [a, b, c] = q, tx = b[0] - a[0], ty = b[1] - a[1], L = Math.hypot(tx, ty);
+      const across = Math.abs(((c[0] - a[0]) * -ty + (c[1] - a[1]) * tx) / L);
+      expect(across).toBeGreaterThan(19.8);
+    }
+  });
+  it('a 45° branch is 6" long, not 7"', () => {
+    expect(std('tap', { D: 12, d: 6, a: 45 }).L).toBe(6);
+  });
+  it('the collector discharge is sized for clean air, not chip speed', () => {
+    const p = newProject('t', { system: 'dust', shape: 'round', branch: 'wye', length: 40, width: 30 });
+    p.items.push({ id: 'u', type: 'unit', x: 5, y: 10, cfm: 1200, name: '', open: '6' });
+    p.items.push({ id: 'm', type: 'out', x: 25, y: 10, cfm: 1200, name: '', open: '6' });
+    p.ducts.push({ id: 'a', x1: 5, y1: 10, x2: 25, y2: 10 }, { id: 'b', x1: 5, y1: 10, x2: 5, y2: 0, second: true });
+    const out = calc(p).E.find((e) => e.second)!;
+    expect(out.v).toBeLessThanOrEqual((p.settings.maxVelocity ?? 6000) + 1);
+    expect(out.s.w).toBeGreaterThanOrEqual(7);
+  });
+});

@@ -457,7 +457,7 @@ const Drawing = memo(function Drawing({ project: P, c, k, sel }: { project: Proj
       {c.risers.map((v, i) => (
         <g key={'r' + i} pointerEvents="none">
           <circle cx={v.x} cy={v.y} r={Math.max(v.s.w / 24, 6 / k)} fill="none" stroke="var(--ink)" strokeWidth={1.5 / k} />
-          {(k >= 6 || isSel('duct', v.duct)) && <Label x={v.x + Math.max(v.s.w / 24, 1, 9 / k) + 5 / k} y={v.y + fs * 0.35} fs={fs} k={k} textAnchor="start">{(v.z1 > v.z0 ? 'Up ' : 'Down ') + feet(Math.abs(v.z1 - v.z0))}</Label>}
+          {(k >= 8 || isSel('duct', v.duct)) && <Label x={v.x + Math.max(v.s.w / 24, 1, 9 / k) + 5 / k} y={v.y + fs * 0.35} fs={fs} k={k} textAnchor="start">{(v.z1 > v.z0 ? 'Up ' : 'Down ') + feet(Math.abs(v.z1 - v.z0))}</Label>}
         </g>
       ))}
       {P.items.map((o) => {
@@ -511,7 +511,7 @@ const Drawing = memo(function Drawing({ project: P, c, k, sel }: { project: Proj
           </g>
         );
       })}
-      {P.rooms.map((r) => <Label key={r.id} x={r.x + 7 / k} y={r.y + fs * 1.4} fs={fs} k={k} textAnchor="start">{r.name || whole(r.w * r.h) + ' ft²'}</Label>)}
+      {P.rooms.map((r) => <Label key={r.id} x={r.x + 7 / k} y={r.y + fs * 1.4} fs={fs} k={k} textAnchor="start">{r.name || `Room ${feet(r.w)} × ${feet(r.h)}`}</Label>)}
       {c.E.map((e, i) => {
         const vert = e.a.x === e.b.x, w = Math.max(e.s.w / 12, 5 / k), o = w / 2 + fs * 0.45, { x, y } = e.mid;
         const text = e.second ? `${e.s.t} ${sideNames(s.system === 'dust')[1].toLowerCase()}` : e.s.t;
@@ -526,7 +526,7 @@ const Drawing = memo(function Drawing({ project: P, c, k, sel }: { project: Proj
         const way = o.type === 'fan' ? blows(P, o).y : 0, under = way > 0 ? z * 0.95 : 0, over = way < 0 ? z * 0.95 : 0;
         return (
           <g key={o.id}>
-            {(k >= 6 || o.type !== 'out' || isSel('item', o.id)) && <Label x={o.x} y={o.y + z / 2 + under + fs * 1.25} fs={fs} k={k}>{whole(o.cfm) + ' CFM'}</Label>}
+            {(k >= 8 || o.type !== 'out' || isSel('item', o.id)) && <Label x={o.x} y={o.y + z / 2 + under + fs * 1.25} fs={fs} k={k}>{whole(o.cfm) + ' CFM'}</Label>}
             {o.name && <Label x={o.x} y={o.y - z / 2 - over - fs * 0.5} fs={fs} k={k}>{o.name}</Label>}
           </g>
         );

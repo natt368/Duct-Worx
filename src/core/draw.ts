@@ -8,7 +8,7 @@ import { SHEET_WIDTH, type Layout } from './nest';
 import type { JobFitting, MatRow } from './report';
 import { DUST_SAFETY, SAFETY, TEST_PIECE } from './safety';
 import { solids } from './solid';
-import { itemName, type Project } from './types';
+import { housing, itemName, type Project } from './types';
 
 export type Style = 'cut' | 'net' | 'bend' | 'dim' | 'face' | 'room' | 'solid';
 export type LineOp = { p: Pt2[]; z?: 1; s: Style; f?: number };
@@ -132,7 +132,7 @@ export function planSheet(p: Project, c: Calc, date: string): Op[] {
   });
   p.items.forEach((i) => {
     const face = i.type === 'out' ? faceOf(i) : null;
-    const w = face?.w ?? (i.type === 'unit' ? 5 : 2), z = face?.d ?? (i.type === 'unit' ? 5 : 2);
+    const w = face?.w ?? (i.type === 'unit' ? housing(i).w : 2), z = face?.d ?? (i.type === 'unit' ? housing(i).d : 2);
     o.push({ p: box(i.x - w / 2, i.y - z / 2, w, z), z: 1, s: 'cut', f: i.type === 'unit' ? 0.55 : 1 });
     t(`${i.type === 'out' ? '' : itemName(s, i.type) + ' '}${whole(i.cfm)} CFM`, i, 0, (z * k) / 2 + 9);
     if (i.name) t(i.name, i, 0, (-z * k) / 2 - 4);
