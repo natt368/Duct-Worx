@@ -237,8 +237,9 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
         </label>}
         {str<Duct>('ducts', o, 'size', 'Force a size, in (14 or 20x12)', 'Automatic', sizeCheck)}
         {optional<Duct>('ducts', o, 'z', 'Height to duct centre, ft', `${project.settings.ductElevation} (from Settings)`)}
-        <Field label="Length, ft (moves the second end)" value={feet(Math.hypot(o.x2 - o.x1, o.y2 - o.y1))} check={(v) => ((parseFeet(v) ?? 0) >= 0.5 ? null : "Type like 12.5 or 12' 6")}
-          onCommit={(v) => commit(setLength(project, o.id, parseFeet(v)!))} />
+        <Field label="Length, ft (moves the free end)" value={feet(Math.hypot(o.x2 - o.x1, o.y2 - o.y1))}
+          check={(v) => { const n = parseFeet(v); if (n === null || n < 0.5) return "Type like 12.5 or 12' 6"; const r = setLength(project, o.id, n); return typeof r === 'string' ? r : null; }}
+          onCommit={(v) => { const r = setLength(project, o.id, parseFeet(v)!); if (typeof r !== 'string') commit(r); }} />
         <p className="mut">Or, in 2D, drag an end circle.</p>
         {delButton}
       </Panel>

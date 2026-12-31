@@ -366,12 +366,22 @@ function shift(from: Project, ref: Ref, dx: number, dy: number, reach: number): 
   return dropEmpty(p, ref.id);
 }
 
-/** Make a duct this long by moving its second end along its own line. What was joined at that end stays where it was. */
-export function setLength(from: Project, ductId: string, len: number): Project {
-  const p = structuredClone(from), d = p.ducts.find((x) => x.id === ductId);
-  if (!d || !(len >= 0.5)) return p;
-  const [a, b] = ductEnds(d), u = heading(a, b);
-  d.x2 = quant(a.x + u.x * len); d.y2 = quant(a.y + u.y * len);
+/**
+ * Make a duct this long by moving whichever end has nothing joined to it, along its own line.
+ * Returns words saying why not when both ends are joined, so nothing is cut off.
+ */
+export function setLength(from: Project, ductId: string, len: number): Project | string {
+  const d = from.ducts.find((x) => x.id === ductId);
+  if (!d) return 'That duct is gone.';
+  if (!(len >= 0.5 && len <= 600)) return 'Type a length from 6" to 600 ft.';
+  const joined = (q: XY) => from.items.some((i) => i.type !== 'fan' && key(i) === key(q))
+    || from.ducts.some((o) => o.id !== ductId && [ductEnds(o)[0], ductEnds(o)[1]].some((e) => key(e) === key(q)));
+  const [a, b] = ductEnds(d), free = !joined(b) ? 2 : !joined(a) ? 1 : 0;
+  if (!free) return 'Both ends are joined to something. Drag an end in 2D, or move what it joins.';
+  const p = structuredClone(from), e = p.ducts.find((x) => x.id === ductId)!;
+  const still = free === 2 ? a : b, u = heading(still, free === 2 ? b : a);
+  const x = quant(still.x + u.x * len), y = quant(still.y + u.y * len);
+  if (free === 2) { e.x2 = x; e.y2 = y; } else { e.x1 = x; e.y1 = y; }
   return p;
 }
 

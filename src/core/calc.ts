@@ -340,7 +340,8 @@ function one(p: Project, second: boolean): Calc {
         else { c.t0 = face; add('Unit connection, ' + c.s.t); }
         const z = itemZ[key(n)];
         if (z !== undefined && differs(z, c.z)) {
-          const r = vertical(n, z, c.z, c.s, c.q, c.duct, dir(c), dir(c)), u = dir(c);
+          /* the opening's own size goes up or down; the change to the duct size comes after, on the level run */
+          const r = vertical(n, z, c.z, k.length === 1 && mouth ? mouth : c.s, c.q, c.duct, dir(c), dir(c)), u = dir(c);
           /* out of the side, an elbow up or down, the riser, and an elbow back level: two elbow radii of level run */
           /* a riser too short for its elbows (warned about) has them drawn squeezed, so the run allows for that */
           const rr = Math.min(r.rc, Math.abs(c.z - z) / 2);
@@ -366,7 +367,7 @@ function one(p: Project, second: boolean): Calc {
       else climbs.push({ e, rc: r.rc });
     }
     if (n.out && !n.loose) worst = Math.max(worst, n.dp + drop);
-    if (n.out && !n.loose && !dust && k.length && dz === undefined) add(`Outlet opening in the side of the duct, ${(open[key(n)] ?? sizeFor(n.own, set)).t} (cut on site)`);
+    if (n.out && !n.loose && !dust && k.some((c) => bend(e, c) <= 15 && !differs(c.z, e.z)) && dz === undefined) add(`Outlet opening in the side of the duct, ${(open[key(n)] ?? sizeFor(n.own, set)).t} (cut on site)`);
     /* ducts leaving at another height climb or fall here */
     for (const c of k)
       if (differs(c.z, e.z)) {

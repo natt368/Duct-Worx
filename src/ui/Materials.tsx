@@ -38,11 +38,11 @@ export function Materials({ onSettings }: { onSettings: () => void }) {
         <table>
           <thead><tr><th>Item</th><th>Amount</th><th>Weight</th></tr></thead>
           <tbody>{lines.length ? lines.flatMap(({ row, fit }, i) => {
-            const shown = fit && open === fit.label, q = fit && fits.find((f) => f.label === fit.label);
+            const id = fit && (fit.extra ?? fit.label), shown = fit && open === id, q = fit && fits.find((f) => (f.extra ?? f.label) === id);
             const main = (
               <tr key={i} className={fit ? 'pick' : undefined} aria-expanded={fit ? !!shown : undefined} tabIndex={fit ? 0 : undefined}
-                onClick={fit ? () => setOpen(shown ? null : fit.label) : undefined}
-                onKeyDown={fit ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(shown ? null : fit.label); } } : undefined}>
+                onClick={fit ? () => setOpen(shown ? null : id!) : undefined}
+                onKeyDown={fit ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(shown ? null : id!); } } : undefined}>
                 {row.map((z, j) => <td key={j}>{z}</td>)}
               </tr>
             );

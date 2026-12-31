@@ -540,7 +540,8 @@ export function std(t: string, z: Params): Params {
     if (z.M == null) o.M = Math.ceil(o.d / Math.sin((o.a * Math.PI) / 180) - 1e-9) + 6;
   }
   if (t === 'roff') { o.R = o.D; o.L = Math.ceil(Math.max(2 * o.R, 3 * o.O)); }
-  if (t === 'boff') o.L = Math.max(12, Math.ceil(3 * o.O));
+  /* long enough that the curve radius clears half the width */
+  if (t === 'boff' && z.L == null) o.L = Math.max(12, Math.ceil(3 * o.O), Math.ceil(Math.sqrt(Math.max(0, 2 * o.O * o.W - o.O * o.O))) + 1);
   return o;
 }
 

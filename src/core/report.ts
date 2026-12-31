@@ -12,7 +12,7 @@ export function jobFittings(p: Project, c: Calc = calc(p)): JobFitting[] {
     ...Object.values(c.F).sort((a, b) => (a.label < b.label ? -1 : 1)),
     ...p.extraFittings.map((q, i) => ({ ...q, label: q.name || TY[q.type].n + ' ' + (i + 1), extra: q.id })),
   ].map((q) => {
-    const join = p.joins?.[q.label] ?? p.settings.join;
+    const join = ('extra' in q ? (q as { join?: Join }).join : p.joins?.[q.label]) ?? p.settings.join;
     const note = ('extra' in q ? (q as { note?: string }).note : p.notes?.[q.label])?.trim();
     const base = { type: q.type, label: q.label, qty: q.qty, par: q.par, ...(join && { join }), ...(note && { note }), ...('extra' in q && { extra: q.extra as string }) };
     try {

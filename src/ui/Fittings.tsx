@@ -48,7 +48,8 @@ export function Fittings({ onSettings }: { onSettings: () => void }) {
   };
   const save = (fn: () => string) => { try { setSaid('Saved ' + fn()); } catch (e) { setSaid((e as Error).message); } };
   const select = (next: typeof current) => { setSaid(''); useStore.setState({ current: next }); };
-  const join = src === 'new' ? undefined : project.joins?.[title] ?? project.settings.join;
+  const own = src === 'extra' ? extra!.join : src === 'plan' ? project.joins?.[title] : undefined;
+  const join = src === 'new' ? undefined : own ?? project.settings.join;
   if (built && join) built = { ...built, K: [...built.K, ['Connection', join]] };
   const noted = (src === 'extra' ? extra!.note : src === 'plan' ? project.notes?.[title] : undefined)?.trim();
   if (built && noted) built = { ...built, K: [...built.K, ['Note', noted]] };
@@ -110,9 +111,11 @@ export function Fittings({ onSettings }: { onSettings: () => void }) {
         </div>
         {src !== 'new' && (
           <label className="field">Connection to the duct
-            <select value={project.joins?.[title] ?? ''} onChange={(e) => {
+            <select value={own ?? ''} onChange={(e) => {
+              const v = (e.target.value || undefined) as Join | undefined;
+              if (src === 'extra') return commit(withExtra({ join: v }));
               const joins = { ...project.joins };
-              if (e.target.value) joins[title] = e.target.value as Join; else delete joins[title];
+              if (v) joins[title] = v; else delete joins[title];
               commit({ ...project, joins });
             }}>
               <option value="">{project.settings.join ? `Job usual: ${project.settings.join}` : 'Not set'}</option>
@@ -120,22 +123,15 @@ export function Fittings({ onSettings }: { onSettings: () => void }) {
             </select>
           </label>
         )}
-        {src !== 'new' && (() => {
-          const note = src === 'extra' ? extra!.note ?? '' : project.notes?.[title] ?? '';
-          const keep = (v: string, done: boolean) => {
+        {src !== 'new' && <NoteBox key={(extra?.id ?? title) + '|' + (src === 'extra' ? extra!.note ?? '' : project.notes?.[title] ?? '')}
+          note={src === 'extra' ? extra!.note ?? '' : project.notes?.[title] ?? ''}
+          onKeep={(v) => {
             const t = v.trim() ? v : undefined;
-            if (src === 'extra') return (done ? commit : preview)(withExtra({ note: t }));
+            if (src === 'extra') return commit(withExtra({ note: t }));
             const notes = { ...project.notes };
             if (t) notes[title] = t; else delete notes[title];
-            (done ? commit : preview)({ ...project, notes });
-          };
-          return (
-            <label className="field">Notes on this fitting
-              <textarea key={title} rows={3} defaultValue={note} placeholder="Shown on the material list, the shop drawing and the spreadsheet" maxLength={2000}
-                onBlur={(e) => keep(e.target.value, true)} onChange={(e) => keep(e.target.value, false)} />
-            </label>
-          );
-        })()}
+            commit({ ...project, notes });
+          }} />}
         {(() => {
           const lost = [...new Set([...Object.keys(project.fittingOverrides), ...Object.keys(project.notes ?? {}), ...Object.keys(project.joins ?? {})])].filter((k) => !c.F[k]);
           if (!lost.length) return null;
@@ -184,5 +180,16 @@ export function Fittings({ onSettings }: { onSettings: () => void }) {
         )}
       </div>
     </div></div>
+  );
+}
+
+/** Notes on a fitting. Saved when you leave the box, and only if they changed; they change no size, so nothing is worked out again while typing. */
+function NoteBox({ note, onKeep }: { note: string; onKeep: (v: string) => void }) {
+  const [text, setText] = useState(note);
+  return (
+    <label className="field">Notes on this fitting
+      <textarea rows={3} value={text} placeholder="Shown on the material list, the shop drawing and the spreadsheet" maxLength={2000}
+        onChange={(e) => setText(e.target.value)} onBlur={() => { if (text.trim() !== note.trim()) onKeep(text); }} />
+    </label>
   );
 }
