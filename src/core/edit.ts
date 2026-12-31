@@ -366,6 +366,15 @@ function shift(from: Project, ref: Ref, dx: number, dy: number, reach: number): 
   return dropEmpty(p, ref.id);
 }
 
+/** Make a duct this long by moving its second end along its own line. What was joined at that end stays where it was. */
+export function setLength(from: Project, ductId: string, len: number): Project {
+  const p = structuredClone(from), d = p.ducts.find((x) => x.id === ductId);
+  if (!d || !(len >= 0.5)) return p;
+  const [a, b] = ductEnds(d), u = heading(a, b);
+  d.x2 = quant(a.x + u.x * len); d.y2 = quant(a.y + u.y * len);
+  return p;
+}
+
 /** Drag one end of a duct along its own line. */
 export function dragEnd(from: Project, ductId: string, end: 0 | 1, to: XY, reach: number): Project {
   const p = structuredClone(from), d = p.ducts.find((x) => x.id === ductId);

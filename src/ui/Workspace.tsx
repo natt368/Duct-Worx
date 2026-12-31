@@ -44,7 +44,7 @@ export function Workspace({ view }: { view: string }) {
   const panel = plan ? planPanel : pagePanel, setPanel = plan ? setPlanPanel : setPagePanel;
   const showingSettings = panel && !chosen;
   const settings = () => {
-    if (showingSettings) return setPanel(false);
+    if (showingSettings) { document.querySelector('.mid > aside')?.scrollTo({ top: 0, behavior: 'smooth' }); return; }
     if (plan) useStore.setState({ sel: null });
     setPanel(true);
   };

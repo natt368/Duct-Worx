@@ -1,8 +1,8 @@
 import { useMemo, type ReactNode } from 'react';
 import { calcOf } from './calcOf';
 import { reversed } from '../core/calc';
-import { remove, splitAir } from '../core/edit';
-import { whole } from '../core/format';
+import { remove, setLength, splitAir } from '../core/edit';
+import { feet, parseFeet, whole } from '../core/format';
 import { roomAir } from '../core/report';
 import { parseSize } from '../core/sizing';
 import { ITEM_NAME, MACHINES, OPENINGS, itemName, openingRise, ROOM_USES, type Duct, type Item, type Opening, type Project, type Room } from '../core/types';
@@ -86,7 +86,11 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
     return (
       <Panel title={q.label} onClose={onClose}>
         <p className="mut">{q.qty} on the plan</p>
-        <button className="go" onClick={() => { useStore.setState({ current: { src: 'plan', label: sel.id } }); location.hash = `#/p/${project.id}/fittings`; }}>Open drawing</button>
+        <table><tbody>
+          <tr><td>Connection</td><td>{project.joins?.[q.label] ?? project.settings.join ?? 'Not set'}</td></tr>
+          {project.notes?.[q.label] && <tr><td>Note</td><td>{project.notes[q.label]}</td></tr>}
+        </tbody></table>
+        <button className="go" onClick={() => { useStore.setState({ current: { src: 'plan', label: sel.id } }); location.hash = `#/p/${project.id}/fittings`; }}>Open pattern, notes and connection</button>
       </Panel>
     );
   }
@@ -149,7 +153,7 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
             <p><button onClick={() => commit({ ...project, items: project.items.map((i) => { if (i.type !== 'out') return i; const n = { ...i, open: o.open }; if (!o.open) delete n.open; return n; }) })}>Use this size for all outlets</button></p>
           </>
         )}
-        {optional<Item>('items', o, 'z', 'Height above floor, ft', o.type === 'fan' ? 'Near the top of the wall' : 'Same as the duct')}
+        {optional<Item>('items', o, 'z', o.type === 'unit' ? (dust ? 'Inlet height (centre), ft' : 'Connection height (centre), ft') : 'Height above floor, ft', o.type === 'fan' ? 'Near the top of the wall' : 'Same as the duct')}
         {o.type === 'out' && (
           <p><button onClick={() => commit({ ...project, items: project.items.map((i) => { if (i.type !== 'out') return i; const n = { ...i, z: o.z }; if (o.z === undefined) delete n.z; return n; }) })}>Use this height for all {dust ? 'machines' : 'outlets'}</button></p>
         )}
@@ -233,7 +237,9 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
         </label>}
         {str<Duct>('ducts', o, 'size', 'Force a size, in (14 or 20x12)', 'Automatic', sizeCheck)}
         {optional<Duct>('ducts', o, 'z', 'Height to duct centre, ft', `${project.settings.ductElevation} (from Settings)`)}
-        <p className="mut">In 2D, drag an end circle to change the length.</p>
+        <Field label="Length, ft (moves the second end)" value={feet(Math.hypot(o.x2 - o.x1, o.y2 - o.y1))} check={(v) => ((parseFeet(v) ?? 0) >= 0.5 ? null : "Type like 12.5 or 12' 6")}
+          onCommit={(v) => commit(setLength(project, o.id, parseFeet(v)!))} />
+        <p className="mut">Or, in 2D, drag an end circle.</p>
         {delButton}
       </Panel>
     );

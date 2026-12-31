@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { DUST_SAFETY } from '../core/safety';
 import { exampleDustShop, exampleShop } from '../core/sample';
 import { readProject } from '../core/schema';
@@ -67,11 +67,14 @@ export function Home({ system }: { system: System }) {
   }, [status.folderName, status.needsReconnect]);
 
   const upload = (f: File | undefined) => f && attempt(async () => go(await importText(await f.text(), f.name)));
-  const example = () => attempt(async () => {
+  const example = (fresh = false) => attempt(async () => {
     const p = system === 'dust' ? exampleDustShop() : exampleShop();
+    const had = !fresh && mine.find((r) => r.name === p.name);
+    if (had) { location.hash = `#/p/${had.id}`; return; }
     go(await importText(JSON.stringify(p), `${p.name}.ductworx`));
   });
 
+  const exampleName = useMemo(() => (system === 'dust' ? exampleDustShop() : exampleShop()).name, [system]);
   const mine = list.filter((r) => isDust(r.text) === (system === 'dust'));
   return (
     <Screen
@@ -90,7 +93,7 @@ export function Home({ system }: { system: System }) {
         <button className="big" onClick={() => picker.current!.click()}>Open existing project</button>
         <input ref={picker} type="file" accept=".ductworx,.json" hidden onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ''; }} />
       </div>
-      <p className="mut">To upload a project, use Open existing project or drop the file anywhere on this page.{' '}<button className="link" onClick={example}>Try the example shop</button></p>
+      <p className="mut">To upload a project, use Open existing project or drop the file anywhere on this page.{' '}<button className="link" onClick={() => example()}>Try the example shop</button>{mine.some((r) => r.name === exampleName) && <>{' '}<button className="link" onClick={() => example(true)}>(start a fresh copy)</button></>}</p>
 
       <InstallNote />
 

@@ -423,8 +423,12 @@ export const TY: Record<string, FittingType> = {
       /* two equal arcs, turning one way and then back */
       const a = 2 * Math.atan(O / L), R = (L * L + O * O) / (4 * O), n = 12;
       const half = Array.from({ length: n + 1 }, (_, i): Pt2 => [R * Math.sin((a * i) / n), R * (1 - Math.cos((a * i) / n))]);
-      const low: Pt2[] = [...half, ...half.slice(0, n).reverse().map(([x, y]): Pt2 => [L - x, O - y])];
-      const high = low.map(([x, y]): Pt2 => [x, y + W]), last = low.length - 1;
+      need(R > W / 2, 'The offset is too sharp for this width. Make the length longer.');
+      /* the middle line, and the direction it heads at each point; the sides stand off it square, so the duct keeps its width */
+      const mid: Pt2[] = [...half, ...half.slice(0, n).reverse().map(([x, y]): Pt2 => [L - x, O - y])].map(([x, y]): Pt2 => [x, y + W / 2]);
+      const ang = [...half.map((_, i) => (a * i) / n), ...half.slice(0, n).map((_, i) => (a * i) / n).reverse()];
+      const side = (k: number) => mid.map(([x, y], i): Pt2 => [x - k * Math.sin(ang[i]), y + k * Math.cos(ang[i])]);
+      const low = side(-W / 2), high = side(W / 2), last = low.length - 1;
       const F: Pt3[][] = [];
       for (let i = 0; i < last; i++) {
         const quad = [low[i], low[i + 1], high[i + 1], high[i]];
@@ -530,10 +534,10 @@ export function std(t: string, z: Params): Params {
   if (t === 'pipe' && z.L == null) o.L = 60;
   if (t === 'tapx') o.D = Math.max(o.D, o.H);
   /* a saddle that leans needs a longer branch to clear the main */
-  if (t === 'tap' && z.L == null && o.a < 90) o.L = Math.max(6, Math.ceil(o.d / 2 / Math.tan((o.a * Math.PI) / 180)) + 3);
+  if (t === 'tap' && z.L == null && o.a < 90) o.L = Math.max(6, Math.ceil(o.d / 2 / Math.tan((o.a * Math.PI) / 180) - 1e-9) + 3);
   if (t === 'wye') {
-    if (z.L == null) o.L = Math.max(6, Math.ceil((o.d / 2) / Math.tan((o.a * Math.PI) / 180)) + 3);
-    if (z.M == null) o.M = Math.ceil(o.d / Math.sin((o.a * Math.PI) / 180)) + 6;
+    if (z.L == null) o.L = Math.max(6, Math.ceil((o.d / 2) / Math.tan((o.a * Math.PI) / 180) - 1e-9) + 3);
+    if (z.M == null) o.M = Math.ceil(o.d / Math.sin((o.a * Math.PI) / 180) - 1e-9) + 6;
   }
   if (t === 'roff') { o.R = o.D; o.L = Math.ceil(Math.max(2 * o.R, 3 * o.O)); }
   if (t === 'boff') o.L = Math.max(12, Math.ceil(3 * o.O));

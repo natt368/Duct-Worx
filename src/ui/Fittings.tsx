@@ -94,9 +94,6 @@ export function Fittings({ onSettings }: { onSettings: () => void }) {
               <button onClick={() => { useStore.setState({ draft: { type: q.type, name: '', qty: 1, par: { ...q.par } } }); select({ src: 'new' }); }}>Copy and change sizes</button>
             </>
           )}
-          <button disabled={!drawn} onClick={() => save(() => fittingDxf(drawn!))}>Cut file (DXF)</button>
-          <button disabled={!drawn} onClick={() => save(() => fittingPdf(project, drawn!))}>Shop drawing (PDF)</button>
-          <span className="mut" role="status">{said || TEST_PIECE}</span>
         </div>
         <div className="flds" key={src + q.type + (plan?.label ?? extra?.id ?? '')}>
           {TY[q.type].f.map(([k, label, def, fromPlan]) => (
@@ -139,9 +136,23 @@ export function Fittings({ onSettings }: { onSettings: () => void }) {
             </label>
           );
         })()}
-        {Object.keys(project.fittingOverrides).some((k) => !c.F[k]) && (
-          <p><button onClick={() => commit({ ...project, fittingOverrides: Object.fromEntries(Object.entries(project.fittingOverrides).filter(([k]) => c.F[k])) })}>Forget hand settings that no longer match a fitting</button></p>
-        )}
+        {(() => {
+          const lost = [...new Set([...Object.keys(project.fittingOverrides), ...Object.keys(project.notes ?? {}), ...Object.keys(project.joins ?? {})])].filter((k) => !c.F[k]);
+          if (!lost.length) return null;
+          const keep = <V,>(o: Record<string, V> | undefined) => Object.fromEntries(Object.entries(o ?? {}).filter(([k]) => c.F[k]));
+          return (
+            <div className="bad">
+              <p>These fittings changed size, so what you set on them is no longer used:</p>
+              <ul>{lost.map((k) => <li key={k}>{k}{project.notes?.[k] ? ` (note: ${project.notes[k]})` : ''}{project.joins?.[k] ? ` (connection: ${project.joins[k]})` : ''}</li>)}</ul>
+              <p><button onClick={() => commit({ ...project, fittingOverrides: keep(project.fittingOverrides), notes: keep(project.notes), joins: keep(project.joins) })}>Forget them</button></p>
+            </div>
+          );
+        })()}
+        <div className="acts">
+            <button disabled={!drawn} onClick={() => save(() => fittingDxf(drawn!))}>Cut file (DXF)</button>
+            <button disabled={!drawn} onClick={() => save(() => fittingPdf(project, drawn!))}>Shop drawing (PDF)</button>
+            <span className="mut" role="status">{said || TEST_PIECE}</span>
+        </div>
         <SheetMetalNote onSettings={onSettings} />
         {error && <p className="bad" role="alert">{error}</p>}
         <div className="views">

@@ -39,7 +39,7 @@ export function JobSettings() {
                 check={(v) => (+v >= min && +v <= max && (k !== 'running' || Number.isInteger(+v)) ? null : `${k === 'running' ? 'A whole number' : 'A number'} from ${min} to ${max}`)}
                 onCommit={(v) => set({ [k]: +v })} />
             ))}
-            {setting('ductElevation', 'Height to centre, ft')}
+            {setting('ductElevation', 'Duct height to centre, ft')}
             {setting('maxVelocity', 'Fastest air, ft/min', 50)}
           </div>
           <p className="mut">Keep a blast gate shut on every machine that is off. Duct is round, sized so the air stays fast enough to carry chips. {DUST_SAFETY}</p>
@@ -52,9 +52,9 @@ export function JobSettings() {
             <select value={s.shape} onChange={(e) => set({ shape: e.target.value as Settings['shape'] })}>{SHAPES.map(([v, t]) => <option key={v} value={v}>{t}</option>)}</select>
           </label>
           {setting('maxDuctHeight', 'Tallest duct, in', undefined, s.shape === 'round')}
-          {setting('ductElevation', 'Height to centre, ft')}
+          {setting('ductElevation', 'Duct height to centre, ft')}
           {setting('maxVelocity', 'Fastest air, ft/min', 50)}
-          {setting('friction', 'Friction, in. w.g.', 0.01)}
+          {setting('friction', 'Friction, in. w.g. per 100 ft', 0.01)}
         </div>
         <p className="mut">Friction is the pressure lost in 100 ft of duct, in inches of water (w.g.). A lower number gives bigger, quieter duct.{s.shape === 'round' && ' Tallest duct is for rectangular duct only.'}</p>
       </section>}

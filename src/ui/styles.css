@@ -198,6 +198,8 @@ summary { font-size: 16px; font-weight: 700; cursor: pointer; padding: 6px 0; }
   .name { flex: 1; } .status { flex: 0 1 100px; }
   .edit { top: 48px; }
   .over-bottom { gap: 6px; } .over-bottom .zoom { order: 1; } .over-bottom .show, .over-bottom .exact { order: 2; }
+  .mid > aside { max-height: 34vh; }
+  .tools { overflow-y: auto; }
   .drop { right: -88px; }
   .thumb { width: 72px; height: 48px; }
   .actions { gap: 4px; }

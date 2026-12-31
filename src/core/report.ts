@@ -2,7 +2,7 @@ import { calc, key, type Calc , heading } from './calc';
 import { TY, make, type Fitting } from './fittings';
 import { whole } from './format';
 import { heatBtuh, parseSize } from './sizing';
-import { itemName, WEIGHT_PER_FT2, type Join, type Params, type Project, type Room } from './types';
+import { itemName, toFace, WEIGHT_PER_FT2, type Join, type Params, type Project, type Room } from './types';
 
 export interface JobFitting { type: string; label: string; qty: number; par: Params; join?: Join; note?: string; b?: Fitting; err?: string; extra?: string }
 
@@ -46,11 +46,15 @@ export function materialLines(p: Project, c: Calc): MatLine[] {
     b.n += whole;
     if (rest > 0.01) b.cuts.push(rest);
   };
+  /* sections of one straight pipe are added up before it is cut into lengths */
+  const pipes = new Map<Calc['E'][number], { s: Calc['extra'][number]['s']; len: number }>();
   c.E.forEach((e) => {
     const k = e.duct + '|' + e.s.t, more = short[k]?.len ?? 0;
     delete short[k];
-    count(e.s, e.net + more);
+    const head = e.pipe ?? e, got = pipes.get(head);
+    if (got) got.len += e.net + more; else pipes.set(head, { s: e.s, len: e.net + more });
   });
+  pipes.forEach((x) => count(x.s, x.len));
   Object.values(short).forEach((x) => count(x.s, x.len));
   c.risers.forEach((v) => count(v.s, v.net));
   /* the leftover pieces of each size, longest first, each into the first length it fits: how a shop cuts its stock */
@@ -62,10 +66,11 @@ export function materialLines(p: Project, c: Calc): MatLine[] {
     }
     b.n += room.length;
   }
-  const wt = (x: number) => { tot += x * lb; return whole(x * lb) + ' lb'; };
+  let duct = 0;
+  const wt = (x: number, straight = false) => { tot += x * lb; if (straight) duct += x; return whole(x * lb) + ' lb'; };
   const line = (row: MatRow, fit?: MatLine['fit']): MatLine => (fit ? { row, fit } : { row });
   const rows: MatLine[] = [
-    ...Object.entries(by).sort((a, b) => b[1].d - a[1].d).map(([t, b]) => line([t + ' duct', `${+b.l.toFixed(1)} ft (${b.n} × ${joint} ft joints)`, wt(b.l * b.c)])),
+    ...Object.entries(by).sort((a, b) => b[1].d - a[1].d).map(([t, b]) => line([t + ' duct', `${+b.l.toFixed(1)} ft (${b.n} × ${joint} ft joints)`, wt(b.l * b.c, true)])),
     ...jobFittings(p, c).map((q) => line([
       q.label + (q.join ? `, ${q.join.toLowerCase()}` : '') + (q.err ? ' (cannot be drawn: check its sizes)' : '') + (q.note ? `. Note: ${q.note}` : ''),
       String(q.qty), q.b ? wt((q.b.area / 144) * q.qty) : '',
@@ -73,7 +78,13 @@ export function materialLines(p: Project, c: Calc): MatLine[] {
     ...Object.entries(c.counts).sort().map(([t, n]) => line([t, String(n), ''])),
     ...(['out', 'unit', 'fan'] as const).map((t) => line([itemName(s, t), String(p.items.filter((i) => i.type === t).length), ''])).filter((x) => x.row[1] !== '0'),
   ];
-  if (tot) rows.push(line([`Sheet metal total, ${s.gauge} ga`, whole(tot / lb) + ' ft²', whole(tot) + ' lb']));
+  if (tot) {
+    const fit = tot / lb - duct;
+    /* flat stock for the fittings includes their seams; straight duct is its bare surface, no seams */
+    if (fit > 0.01) rows.push(line([`Flat sheet for the fittings, ${s.gauge} ga (with seams)`, whole(fit) + ' ft²', whole(fit * lb) + ' lb']));
+    if (duct > 0.01) rows.push(line([`Straight duct surface, ${s.gauge} ga (no seams)`, whole(duct) + ' ft²', whole(duct * lb) + ' lb']));
+    rows.push(line([`Sheet metal total, ${s.gauge} ga`, whole(tot / lb) + ' ft²', whole(tot) + ' lb']));
+  }
   return rows;
 }
 
@@ -197,8 +208,8 @@ export function summarize(p: Project, c: Calc): Summary {
   const big = fits.filter((f) => (f.type === 'wye' && f.par.d > f.par.A) || (f.type === 'tap' && f.par.d > f.par.D));
   if (big.length) say(`A branch is bigger than the main it leaves (${big.map((f) => f.label).join('; ')}). Type a bigger size on that main, or neck the branch down with a reducer at the machine.`);
   if (c.plainTees.length) say(`${c.plainTees.length} branch${many(c.plainTees.length, '', 'es')} leave at a different height, so ${many(c.plainTees.length, 'it is', 'they are')} counted as a straight 90° tap, not a Y.`, ducts(c.plainTees.map((duct) => ({ duct }))));
-  const unused = Object.keys(p.fittingOverrides).filter((k) => !c.F[k]);
-  if (unused.length) say(`Settings you changed by hand are no longer used, because the fitting changed size: ${unused.join('; ')}. Check that fitting in Fittings.`);
+  const unused = [...new Set([...Object.keys(p.fittingOverrides), ...Object.keys(p.notes ?? {}), ...Object.keys(p.joins ?? {})])].filter((k) => !c.F[k]);
+  if (unused.length) say(`Hand settings, notes or connections are no longer used, because the fitting changed size: ${unused.join('; ')}. They are not on the drawings or the material list. Set them again on the fitting in Fittings.`);
   if (c.kinks.length) say(`The main bends a little where a branch leaves it (${c.kinks.map((k) => k.deg + '°').join(', ')}). No elbow is counted for that. Straighten the main, or move the bend away from the branch.`, ducts(c.kinks));
   if (c.skewed.length) say(`${c.skewed.length} angled branch${many(c.skewed.length, '', 'es')} on rectangular duct ${many(c.skewed.length, 'has', 'have')} only a square (90°) pattern. Lay ${many(c.skewed.length, 'it', 'them')} out on site.`, ducts(c.skewed.map((duct) => ({ duct }))));
   if (c.loop) say('Two ducts form a loop, so airflow there is only a guess. Remove one link.');
@@ -210,6 +221,13 @@ export function summarize(p: Project, c: Calc): Summary {
   if (over.length) say(`${over.length} section${many(over.length, ' goes', 's go')} above the ceiling or wall height, or into the floor. Change the duct height.`, ducts(over));
   const hit = clashes(c);
   if (hit.length) say(`${hit.length} place${many(hit.length, '', 's')} where two ducts run into each other. Raise or lower one of them.`, ducts(hit.flat().map((duct) => ({ duct }))));
+  const inside = c.E.filter((e) => {
+    const u = units.find((i) => i.x === e.from.x && i.y === e.from.y);
+    if (!u) return false;
+    const L = Math.hypot(e.end.x - e.from.x, e.end.y - e.from.y) || 1;
+    return toFace(u, { x: (e.end.x - e.from.x) / L, y: (e.end.y - e.from.y) / L }) > e.len + 0.01;
+  });
+  if (inside.length) say(`A joint, bend or ${dust ? 'machine' : 'outlet'} sits inside the ${dust ? 'collector' : 'unit'} box. Move it outside, or make the box smaller.`, ducts(inside));
   const short = c.risers.filter((v) => v.tight);
   if (short.length) say(`${short.length} height change${many(short.length, ' is', 's are')} too small for the elbows. Make the difference bigger, or remove it.`, ducts(short));
   for (const room of p.rooms) {
