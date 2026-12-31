@@ -152,3 +152,40 @@ describe('a collector outside', () => {
     expect(p.ducts.map((d) => [d.y1, d.y2])).toEqual([[-4, -0.75], [-0.75, -0.75]]);
   });
 });
+
+describe('collector size, notes, connections and joint length', () => {
+  it('starts each duct at the side of the collector it leaves by, whatever its size', () => {
+    let p = exampleDustShop();
+    p.items = p.items.map((i) => (i.type === 'unit' ? { ...i, w: 4, d: 10 } : i));
+    p = addDucts(p, newRun(p, { x: 4, y: 8 }, { x: 4, y: 26 }));
+    p.items.push({ id: 'pl', type: 'out', x: 4, y: 26, cfm: 600, name: 'Planer', open: '6' });
+    const c = calc(p), from = (x: number, y: number) => c.E.find((e) => e.from && e.from.x === 4 && e.from.y === 8 && e.end.x === x && e.end.y === y)!;
+    /* to the right leaves the 4 ft wide side 2 ft out; down leaves the 10 ft deep side 5 ft out */
+    expect(from(10, 8).t0).toBeCloseTo(2, 6);
+    expect(from(4, 26).t0).toBeCloseTo(5, 6);
+    /* a tap anywhere on the housing is the collector */
+    expect(snapPoint(p, { x: 5.5, y: 12 }, 0.2)).toEqual({ x: 4, y: 8 });
+  });
+  it('keeps notes and the new connection types in the file and on the material list', () => {
+    const p = exampleDustShop(), first = Object.keys(calc(p).F)[0];
+    p.notes = { [first]: 'Seal with mastic' };
+    p.joins = { [first]: 'Drawband' };
+    p.settings.joint = 10;
+    const back = readProject(writeProject(p));
+    expect(back.notes?.[first]).toBe('Seal with mastic');
+    expect(back.joins?.[first]).toBe('Drawband');
+    const rows = materials(back, calc(back));
+    expect(rows.find((r) => r[0].startsWith(first))![0]).toBe(`${first}, drawband. Note: Seal with mastic`);
+    expect(rows[0][1]).toMatch(/× 10 ft joints\)$/);
+  });
+  it('counts straight duct in 10 ft lengths, cutting short pieces from shared lengths', () => {
+    const p = exampleDustShop(), c = calc(p);
+    const m = materials(p, c)[0][1].match(/^([\d.]+) ft \((\d+) × 10 ft joints\)$/)!;
+    const feet = +m[1], n = +m[2];
+    expect(n).toBeGreaterThanOrEqual(Math.ceil(feet / 10));
+    expect(n).toBeLessThanOrEqual(Math.ceil(feet / 10) + 2);
+    p.settings.joint = 5;
+    expect(materials(p, calc(p))[0][1]).toContain('× 5 ft joints');
+  });
+
+});

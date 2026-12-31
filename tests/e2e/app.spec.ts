@@ -743,3 +743,27 @@ test('3D: places a door and a room, sizes the door, and drags a machine', async 
   await tap(0.45, 0.7);
   await expect(panel.getByRole('heading', { name: 'Room' })).toBeVisible();
 });
+
+test('material list: a fitting opens in the list; collector size changes the drawing', async ({ page }) => {
+  await page.goto('./#/dust');
+  await page.getByRole('button', { name: 'Try the example shop' }).click();
+  await expect(page.getByTestId('status')).toBeVisible();
+  const before = (await page.getByTestId('housing').boundingBox())!;
+  await page.getByTestId('housing').click({ force: true });
+  const panel = page.locator('aside');
+  await panel.getByLabel('Depth, ft').fill('10');
+  await panel.getByLabel('Depth, ft').press('Enter');
+  const after = (await page.getByTestId('housing').boundingBox())!;
+  expect(after.height).toBeGreaterThan(before.height * 1.8);
+  await page.getByRole('link', { name: 'Materials' }).click();
+  await expect(page.getByText(/× 10 ft joints/)).toBeVisible();
+  const row = page.locator('tr.pick').first();
+  await row.click();
+  await expect(page.getByRole('img', { name: /3D view of/ })).toBeVisible();
+  await page.getByRole('button', { name: 'Open pattern, notes and connection' }).click();
+  await expect(page.getByLabel('Notes on this fitting')).toBeVisible();
+  await page.getByLabel('Notes on this fitting').fill('Seal with mastic');
+  await page.getByLabel('Notes on this fitting').blur();
+  await page.getByRole('link', { name: 'Materials' }).click();
+  await expect(page.getByText('Note: Seal with mastic')).toBeVisible();
+});

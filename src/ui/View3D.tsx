@@ -12,7 +12,7 @@ import { SnapToggle } from './SnapToggle';
 import { OpeningPick } from './OpeningPick';
 import { DrawSide, drawHeight, sideNames } from './DrawSide';
 import { solids, type Part } from '../core/solid';
-import { newId, openingRise, type Item, type Project } from '../core/types';
+import { housing, newId, openingRise, type Item, type Project } from '../core/types';
 import { looking, useStore, type Selection } from '../state/store';
 import { BottomStrip, TopStrip, Zoom } from './Overlay';
 
@@ -203,7 +203,7 @@ interface Aim {
 
 /** Turns a tap on the picture into a point in the building: an existing connection if one is under the finger, else the chosen surface. */
 function Aimer({ aim, surface, height, size, targets, units, runs }: { aim: RefObject<Aim | null>; surface: Surface; height: number; size: [number, number, number]; targets: Spot[]; units: Spot[]; runs: [Spot, Spot, string][] }) {
-  const camera = useThree((s) => s.camera), gl = useThree((s) => s.gl), view = useThree((s) => s.size), scene = useThree((s) => s.scene);
+  const camera = useThree((s) => s.camera), gl = useThree((s) => s.gl), view = useThree((s) => s.size), scene = useThree((s) => s.scene), project0 = useStore((s) => s.project)!;
   const [L, W, H] = size;
   const from = (px: number, py: number) => {
     const box = gl.domElement.getBoundingClientRect(), x = px - box.left, y = py - box.top;
@@ -251,8 +251,10 @@ function Aimer({ aim, surface, height, size, targets, units, runs }: { aim: RefO
       const ray = new THREE.Raycaster();
       ray.setFromCamera(new THREE.Vector2((x / view.width) * 2 - 1, 1 - (y / view.height) * 2), camera);
       /* anywhere on the box of a collector or makeup unit is that unit */
-      for (const u of units)
-        if (ray.ray.intersectsBox(new THREE.Box3(v3(u.x - 2.5, u.y - 2.5, Math.max(0, u.z - 2)), v3(u.x + 2.5, u.y + 2.5, u.z + 2)))) return u;
+      for (const u of units) {
+        const b = housing(project0.items.find((i) => i.type === 'unit' && i.x === u.x && i.y === u.y) ?? {});
+        if (ray.ray.intersectsBox(new THREE.Box3(v3(u.x - b.w / 2, u.y - b.d / 2, Math.max(0, u.z - b.h / 2)), v3(u.x + b.w / 2, u.y + b.d / 2, Math.max(0, u.z - b.h / 2) + b.h)))) return u;
+      }
       /* then the middle of a duct, whatever its height */
       let along: { s: Spot; d: number } | null = null;
       for (const [a, b, duct] of runs) {
@@ -481,7 +483,7 @@ export default function View3D({ onLost }: { onLost: () => void }) {
         {project.items.map((i) => {
           const on = isSel('item', i.id), pickIt: Selection = { kind: 'item', id: i.id };
           const z = heightOf(i);
-          if (i.type === 'unit') return <Box key={i.id} x={i.x - 2.5} y={i.y - 2.5} z={Math.max(0, z - 2)} w={5} d={5} h={4} color={on ? col.sel : col.fit} sel={pickIt} />;
+          if (i.type === 'unit') { const b = housing(i); return <Box key={i.id} x={i.x - b.w / 2} y={i.y - b.d / 2} z={Math.max(0, z - b.h / 2)} w={b.w} d={b.d} h={b.h} color={on ? col.sel : col.fit} sel={pickIt} />; }
           const face = i.type === 'out' ? faceOf(i) : null, fw = face?.w ?? 1.6, fd = face?.d ?? 1.6;
           if (i.type === 'out') return <Box key={i.id} x={i.x - fw / 2} y={i.y - fd / 2} z={z - 0.15} w={fw} d={fd} h={0.3} color={on ? col.sel : c.N[i.x + ',' + i.y]?.hit ? col.ink : col.bad} sel={pickIt} />;
           /* the openings stand just proud of the housing: inlet on the back face, outlet on the front */

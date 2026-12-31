@@ -107,6 +107,13 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
         {o.type !== 'fan' && str<Item>('items', o, 'open', dust ? (o.type === 'unit' ? 'Collector inlet, in (6 or 8)' : 'Port size on the machine, in (4)') : o.type === 'unit' ? 'Unit opening, in (14 or 20x12)' : 'Outlet size, in (24x12 or 14)', 'Same as the duct', sizeCheck)}
         {o.type === 'unit' && (
           <>
+            <h3>{dust ? 'Collector' : 'Unit'} size</h3>
+            <div className="flds">
+              {optional<Item>('items', o, 'w', 'Width, ft', '5', 100)}
+              {optional<Item>('items', o, 'd', 'Depth, ft', '5', 100)}
+              {optional<Item>('items', o, 'h', 'Height, ft', '4', 100)}
+            </div>
+            <p className="mut">Width runs left to right on the plan, depth top to bottom. Ducts can join any side; each one starts at the side it leaves by.</p>
             {str<Item>('items', o, 'out', dust ? 'Collector outlet, in (6 or 8)' : 'Fresh air intake, in (14 or 20x12)', 'Same as the duct', sizeCheck)}
             <p>
               {sideNames(dust).map((name, i) => <button key={name} onClick={() => useStore.setState({ tool: 'duct', sel: null, drawSecond: i === 1 })}>Draw duct from the {name.toLowerCase()}</button>)}

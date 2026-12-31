@@ -1,7 +1,7 @@
 /* Airflow, ported from prototype.html: split ducts at every joint, walk out from the unit, add up the outlets. */
 import { coneLength, std } from './fittings';
 import { LOSS, dustSize, friction, parseSize, sizeFor, velocityPressure, type Size } from './sizing';
-import type { Duct, Heading, Item, Params, Project } from './types';
+import { toFace, type Duct, type Heading, type Item, type Params, type Project } from './types';
 
 export interface XY { x: number; y: number }
 export interface Edge {
@@ -327,10 +327,13 @@ function one(p: Project, second: boolean): Calc {
         const name = dust ? (second ? 'Collector outlet splitter' : 'Collector inlet adapter') : second ? 'Unit intake plenum' : 'Unit supply plenum';
         add(`${name}, ${mouth ? mouth.t + ' to ' : ''}${k.map((c) => c.s.t).sort().join(' + ')}`);
       }
+      const box = p.items.find((i) => i.type === 'unit' && key(i) === key(n));
       for (const c of k) {
-        if (k.length > 1) c.t0 = 2.5;
-        else if (mouth && mouth.t !== c.s.t) start(c, mouth, 2.5);
-        else { c.t0 = 2.5; add('Unit connection, ' + c.s.t); }
+        /* the duct starts at whichever side of the housing it leaves by */
+        const face = box ? toFace(box, dir(c)) : 2.5;
+        if (k.length > 1) c.t0 = face;
+        else if (mouth && mouth.t !== c.s.t) start(c, mouth, face);
+        else { c.t0 = face; add('Unit connection, ' + c.s.t); }
         const z = itemZ[key(n)];
         if (z !== undefined && differs(z, c.z)) {
           const r = vertical(n, z, c.z, c.s, c.q, c.duct, dir(c), dir(c));
