@@ -4,20 +4,22 @@ import { whole } from './format';
 import { heatBtuh, parseSize } from './sizing';
 import { itemName, WEIGHT_PER_FT2, type Join, type Params, type Project, type Room } from './types';
 
-export interface JobFitting { type: string; label: string; qty: number; par: Params; join?: Join; b?: Fitting; err?: string }
+export interface JobFitting { type: string; label: string; qty: number; par: Params; join?: Join; note?: string; b?: Fitting; err?: string; extra?: string }
 
 /** Every fitting in the job: the ones on the plan, then the extra ones. */
 export function jobFittings(p: Project, c: Calc = calc(p)): JobFitting[] {
   return [
     ...Object.values(c.F).sort((a, b) => (a.label < b.label ? -1 : 1)),
-    ...p.extraFittings.map((q, i) => ({ ...q, label: q.name || TY[q.type].n + ' ' + (i + 1) })),
+    ...p.extraFittings.map((q, i) => ({ ...q, label: q.name || TY[q.type].n + ' ' + (i + 1), extra: q.id })),
   ].map((q) => {
     const join = p.joins?.[q.label] ?? p.settings.join;
-    const base = { type: q.type, label: q.label, qty: q.qty, par: q.par, ...(join && { join }) };
+    const note = ('extra' in q ? (q as { note?: string }).note : p.notes?.[q.label])?.trim();
+    const base = { type: q.type, label: q.label, qty: q.qty, par: q.par, ...(join && { join }), ...(note && { note }), ...('extra' in q && { extra: q.extra as string }) };
     try {
       const b = make(q.type, q.par, p.settings);
       /* so it shows on screen and on the shop drawing */
       if (join) b.K = [...b.K, ['Connection', join]];
+      if (note) b.K = [...b.K, ['Note', note]];
       return { ...base, b };
     }
     catch (x) { return { ...base, err: (x as Error).message }; }
@@ -25,16 +27,24 @@ export function jobFittings(p: Project, c: Calc = calc(p)): JobFitting[] {
 }
 
 export type MatRow = [item: string, amount: string, weight: string];
-export function materials(p: Project, c: Calc): MatRow[] {
-  const s = p.settings, lb = WEIGHT_PER_FT2[s.gauge], by: Record<string, { l: number; n: number; d: number; c: number }> = {};
+/** The material list, each fitting row with the fitting it stands for, so it can be opened. */
+export interface MatLine { row: MatRow; fit?: { label: string; extra?: string } }
+export const materials = (p: Project, c: Calc): MatRow[] => materialLines(p, c).map((l) => l.row);
+export function materialLines(p: Project, c: Calc): MatLine[] {
+  const s = p.settings, joint = s.joint ?? 10, lb = WEIGHT_PER_FT2[s.gauge];
+  const by: Record<string, { l: number; n: number; d: number; c: number; cuts: number[] }> = {};
   let tot = 0;
-  /* a short piece beside a fitting is cut with the run it continues, not from a joint of its own */
+  /* a short piece beside a fitting is cut with the run it continues */
   const short: Record<string, { s: Calc['extra'][number]['s']; len: number }> = {};
   for (const x of c.extra) (short[x.duct + '|' + x.s.t] ??= { s: x.s, len: 0 }).len += x.len;
   const count = (s: Calc['extra'][number]['s'], len: number) => {
-    const b = (by[s.t] ??= { l: 0, n: 0, d: s.de, c: s.r ? (Math.PI * s.w) / 12 : (s.w + s.h!) / 6 });
+    if (len <= 0.01) return;
+    const b = (by[s.t] ??= { l: 0, n: 0, d: s.de, c: s.r ? (Math.PI * s.w) / 12 : (s.w + s.h!) / 6, cuts: [] });
     b.l += len;
-    b.n += Math.ceil(len / 5 - 0.01);
+    /* whole lengths for the long part of a run; what is left over is cut later from a shared length */
+    const whole = Math.floor(len / joint + 0.001), rest = len - whole * joint;
+    b.n += whole;
+    if (rest > 0.01) b.cuts.push(rest);
   };
   c.E.forEach((e) => {
     const k = e.duct + '|' + e.s.t, more = short[k]?.len ?? 0;
@@ -42,19 +52,28 @@ export function materials(p: Project, c: Calc): MatRow[] {
     count(e.s, e.net + more);
   });
   Object.values(short).forEach((x) => count(x.s, x.len));
-  c.risers.forEach((v) => {
-    const b = (by[v.s.t] ??= { l: 0, n: 0, d: v.s.de, c: v.s.r ? (Math.PI * v.s.w) / 12 : (v.s.w + v.s.h!) / 6 });
-    b.l += v.net;
-    b.n += Math.ceil(v.net / 5 - 0.01);
-  });
+  c.risers.forEach((v) => count(v.s, v.net));
+  /* the leftover pieces of each size, longest first, each into the first length it fits: how a shop cuts its stock */
+  for (const b of Object.values(by)) {
+    const room: number[] = [];
+    for (const cut of b.cuts.sort((x, y) => y - x)) {
+      const i = room.findIndex((r) => r >= cut - 0.001);
+      if (i < 0) room.push(joint - cut); else room[i] -= cut;
+    }
+    b.n += room.length;
+  }
   const wt = (x: number) => { tot += x * lb; return whole(x * lb) + ' lb'; };
-  const rows: MatRow[] = [
-    ...Object.entries(by).sort((a, b) => b[1].d - a[1].d).map(([t, b]): MatRow => [t + ' duct', `${+b.l.toFixed(1)} ft (${b.n} × 5 ft joints)`, wt(b.l * b.c)]),
-    ...jobFittings(p, c).map((q): MatRow => [q.label + (q.join ? `, ${q.join.toLowerCase()}` : '') + (q.err ? ' (cannot be drawn: check its sizes)' : ''), String(q.qty), q.b ? wt((q.b.area / 144) * q.qty) : '']),
-    ...Object.entries(c.counts).sort().map(([t, n]): MatRow => [t, String(n), '']),
-    ...(['out', 'unit', 'fan'] as const).map((t): MatRow => [itemName(s, t), String(p.items.filter((i) => i.type === t).length), '']).filter((x) => x[1] !== '0'),
+  const line = (row: MatRow, fit?: MatLine['fit']): MatLine => (fit ? { row, fit } : { row });
+  const rows: MatLine[] = [
+    ...Object.entries(by).sort((a, b) => b[1].d - a[1].d).map(([t, b]) => line([t + ' duct', `${+b.l.toFixed(1)} ft (${b.n} × ${joint} ft joints)`, wt(b.l * b.c)])),
+    ...jobFittings(p, c).map((q) => line([
+      q.label + (q.join ? `, ${q.join.toLowerCase()}` : '') + (q.err ? ' (cannot be drawn: check its sizes)' : '') + (q.note ? `. Note: ${q.note}` : ''),
+      String(q.qty), q.b ? wt((q.b.area / 144) * q.qty) : '',
+    ], { label: q.label, ...(q.extra && { extra: q.extra }) })),
+    ...Object.entries(c.counts).sort().map(([t, n]) => line([t, String(n), ''])),
+    ...(['out', 'unit', 'fan'] as const).map((t) => line([itemName(s, t), String(p.items.filter((i) => i.type === t).length), ''])).filter((x) => x.row[1] !== '0'),
   ];
-  if (tot) rows.push([`Sheet metal total, ${s.gauge} ga`, whole(tot / lb) + ' ft²', whole(tot) + ' lb']);
+  if (tot) rows.push(line([`Sheet metal total, ${s.gauge} ga`, whole(tot / lb) + ' ft²', whole(tot) + ' lb']));
   return rows;
 }
 

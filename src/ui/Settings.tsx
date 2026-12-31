@@ -4,7 +4,7 @@ import { SNAPS } from '../core/edit';
 import { THICKNESS } from '../core/fittings';
 import { inch } from '../core/format';
 import { GAUGES, LIMITS } from '../core/schema';
-import { JOINS, type Settings } from '../core/types';
+import { JOIN_GROUPS, type Settings } from '../core/types';
 import { useStore } from '../state/store';
 import { Field } from './Field';
 import { PlanPicture } from './PlanPicture';
@@ -72,7 +72,7 @@ export function JobSettings() {
         <label className="field">Usual connection, fitting to duct
           <select value={s.join ?? ''} onChange={(e) => set({ join: (e.target.value || undefined) as Settings['join'] })}>
             <option value="">Not set</option>
-            {JOINS.map((j) => <option key={j}>{j}</option>)}
+            {Object.entries(JOIN_GROUPS).map(([group, list]) => <optgroup key={group} label={group}>{list.map((j) => <option key={j}>{j}</option>)}</optgroup>)}
           </select>
         </label>
         <p className="mut">Shown on drawings and the materials list. It does not change cut sizes: set the end allowance to suit. A single fitting can differ, on the Fittings screen.</p>
@@ -84,6 +84,9 @@ export function JobSettings() {
           {setting('end', 'End allowance, in', 0.125)}
         </div>
         <p className="mut">Seams and ends are added outside the finished size on every pattern, with notched corners. Set both to 0 for butt-welded work.</p>
+        <label className="field">Straight duct comes in
+          <select value={s.joint ?? 10} onChange={(e) => set({ joint: +e.target.value })}>{[4, 5, 8, 10, 12, 20].map((n) => <option key={n} value={n}>{n} ft lengths</option>)}</select>
+        </label>
         <label className="field">Sheet size for layouts
           <select value={s.sheet} onChange={(e) => set({ sheet: +e.target.value })}><option value={96}>4 × 8 ft</option><option value={120}>4 × 10 ft</option></select>
         </label>

@@ -3,7 +3,8 @@ import { calcOf } from './calcOf';
 import { useMemo, useState } from 'react';
 import { metalSheet } from '../core/draw';
 import { nest } from '../core/nest';
-import { jobFittings, materials, summarize } from '../core/report';
+import { jobFittings, materialLines, summarize } from '../core/report';
+import { iso } from '../core/draw';
 import { inch } from '../core/format';
 import { useStore } from '../state/store';
 import { Ops } from './Ops';
@@ -17,9 +18,16 @@ export function SheetMetalNote({ onSettings }: { onSettings: () => void }) {
 export function Materials({ onSettings }: { onSettings: () => void }) {
   const project = useStore((s) => s.project)!;
   const c = useMemo(() => calcOf(project), [project]);
-  const rows = materials(project, c), sum = summarize(project, c);
-  const layout = useMemo(() => nest(jobFittings(project, c), project.settings.sheet), [project, c]);
+  const lines = useMemo(() => materialLines(project, c), [project, c]), rows = lines.map((l) => l.row), sum = summarize(project, c);
+  const fits = useMemo(() => jobFittings(project, c), [project, c]);
+  const layout = useMemo(() => nest(fits, project.settings.sheet), [fits, project.settings.sheet]);
   const [said, setSaid] = useState('');
+  /* a fitting row opens to show the fitting, right in the list */
+  const [open, setOpen] = useState<string | null>(null);
+  const openIn = (fit: { label: string; extra?: string }) => {
+    useStore.setState({ current: fit.extra ? { src: 'extra', id: fit.extra } : { src: 'plan', label: fit.label } });
+    location.hash = `#/p/${project.id}/fittings`;
+  };
   return (
     <div className="page"><div className="low">
       <section>
@@ -29,7 +37,28 @@ export function Materials({ onSettings }: { onSettings: () => void }) {
         </div>
         <table>
           <thead><tr><th>Item</th><th>Amount</th><th>Weight</th></tr></thead>
-          <tbody>{rows.length ? rows.map((m, i) => <tr key={i}>{m.map((z, j) => <td key={j}>{z}</td>)}</tr>) : <tr><td colSpan={3}>Draw a duct to start the list.</td></tr>}</tbody>
+          <tbody>{lines.length ? lines.flatMap(({ row, fit }, i) => {
+            const shown = fit && open === fit.label, q = fit && fits.find((f) => f.label === fit.label);
+            const main = (
+              <tr key={i} className={fit ? 'pick' : undefined} aria-expanded={fit ? !!shown : undefined} tabIndex={fit ? 0 : undefined}
+                onClick={fit ? () => setOpen(shown ? null : fit.label) : undefined}
+                onKeyDown={fit ? (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpen(shown ? null : fit.label); } } : undefined}>
+                {row.map((z, j) => <td key={j}>{z}</td>)}
+              </tr>
+            );
+            if (!shown || !q) return [main];
+            return [main, (
+              <tr key={i + 'v'} className="peek"><td colSpan={3}>
+                <div className="peekbox">
+                  {q.b ? <svg role="img" aria-label={`3D view of ${q.label}`} viewBox="0 0 260 200" width="260" height="200"><Ops ops={iso(q.b, 260, 200, 11)} /></svg> : <p className="bad">{q.err}</p>}
+                  <div>
+                    {q.b && <table className="keys"><tbody>{q.b.K.map(([a, b]) => <tr key={a}><td>{a}</td><td>{b}</td></tr>)}</tbody></table>}
+                    <p><button onClick={() => openIn(fit!)}>Open pattern, notes and connection</button></p>
+                  </div>
+                </div>
+              </td></tr>
+            )];
+          }) : <tr><td colSpan={3}>Draw a duct to start the list.</td></tr>}</tbody>
         </table>
         <p className="mut" role="status">{said || 'Use Export, at the top, for the drawings, patterns and a spreadsheet (CSV).'}</p>
         <h2 className="next">Sheets for the fittings</h2>
@@ -53,7 +82,7 @@ export function Materials({ onSettings }: { onSettings: () => void }) {
         <p>{sum.heat}</p>
         <h2>What the numbers assume</h2>
         <p>{project.settings.system === 'dust' ? `Duct is the largest stock round that keeps chips moving, sized for the biggest machines running at once. A branch to one machine matches its port. ${DUST_SAFETY}` : 'Duct sizes use the standard friction formula for galvanized steel at sea level, then go up to the next stock size.'} Pressure covers duct, elbows and branches only. Losses for turns are estimates. Add grilles, filters, louvre and hood from their data sheets.</p>
-        <p>Straight duct is measured from the plan with fittings taken off. Drops and risers are added from the heights you set. Weights leave out seams on straight duct, flanges, hangers and waste.</p>
+        <p>Straight duct is measured from the plan with fittings taken off, and counted in {project.settings.joint ?? 10} ft lengths (change in Settings). Short pieces are cut from shared lengths where they fit. Tap a fitting in the list to see it. Drops and risers are added from the heights you set. Weights leave out seams on straight duct, flanges, hangers and waste.</p>
         <p>Patterns are to finished inside size. {project.settings.bendOn ? 'They allow for metal thickness and bends.' : 'They ignore metal thickness and bend allowance, which you can switch on in Settings.'}</p>
       </section>
     </div></div>

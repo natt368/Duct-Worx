@@ -1,6 +1,6 @@
 /* Changes to the plan: snapping, drawing, and stretching connected duct when something moves. */
 import { calc, ductEnds, heading, key, nearestOn, onDuct, slanted, type XY } from './calc';
-import { newId, type Duct, type ItemType, type Project, OPENINGS, type OpeningKind } from './types';
+import { newId, type Duct, type ItemType, type Project, OPENINGS, housing, type OpeningKind } from './types';
 
 export type Kind = 'room' | 'duct' | 'item' | 'opening';
 export interface Ref { kind: Kind; id: string }
@@ -33,7 +33,9 @@ export function snapPoint(p: Project, v: XY, reach: number, items = true, skip: 
     for (const i of p.items)
       if (i.type !== 'fan') {
         const d = Math.max(Math.abs(i.x - v.x), Math.abs(i.y - v.y));
-        if (d < Math.max(i.type === 'unit' ? 2.5 : 1, reach) && d < bd) { best = i; bd = d; }
+        const half = i.type === 'unit' ? housing(i) : null;
+        const inside = half ? Math.abs(i.x - v.x) <= half.w / 2 && Math.abs(i.y - v.y) <= half.d / 2 : d < Math.max(1, reach);
+        if ((inside || d < reach) && d < bd) { best = i; bd = d; }
       }
     if (best) return { x: best.x, y: best.y };
   }

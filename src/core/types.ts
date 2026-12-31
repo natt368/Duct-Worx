@@ -20,6 +20,8 @@ export interface Settings {
   branch?: 'tee' | 'wye';
   /** dust only: how many machines run at once, and the slowest air that still carries chips, ft/min */
   running?: number; minBranch?: number; minMain?: number;
+  /** length of a stock straight joint, ft; blank = 10 */
+  joint?: number;
 }
 export const ROOM_USES = ['shop', 'wash bay', 'office', 'storage', 'paint', 'other'] as const;
 export interface Room {
@@ -45,6 +47,8 @@ export interface Duct { second?: true; id: string; x1: number; y1: number; x2: n
   /** height of the duct centre above the floor, ft; blank = project setting */
   z?: number }
 export interface Item { id: string; type: ItemType; x: number; y: number; cfm: number; name: string; open?: string;
+  /** a collector or unit's housing, ft: across, front to back, and tall. Blank = 5, 5 and 4 */
+  w?: number; d?: number; h?: number;
   /** outlet, unit or fan height above the floor, ft; blank = at duct height */
   z?: number;
   /** which way a unit or fan blows on the plan; blank = worked out from the duct or the nearest wall */
@@ -54,7 +58,7 @@ export interface Item { id: string; type: ItemType; x: number; y: number; cfm: n
 export const HEADINGS = ['right', 'down', 'left', 'up', 'roof'] as const;
 export type Heading = (typeof HEADINGS)[number];
 export type Params = Record<string, number>;
-export interface ExtraFitting { id: string; type: string; name: string; qty: number; par: Params }
+export interface ExtraFitting { id: string; type: string; name: string; qty: number; par: Params; note?: string }
 
 export interface Project {
   app: 'DUCT WORX';
@@ -73,6 +77,8 @@ export interface Project {
   extraFittings: ExtraFitting[];
   /** fittings joined some other way than usual, by fitting name */
   joins?: Record<string, Join>;
+  /** notes on fittings on the plan, by fitting name */
+  notes?: Record<string, string>;
   background: Background | null;
 }
 /** A floor plan picture traced over. It sits with its top left corner at x, y (ft). */
@@ -82,8 +88,14 @@ export const ITEM_NAME: Record<ItemType, string> = { unit: 'Makeup air unit', ou
 const DUST_NAME: Record<ItemType, string> = { unit: 'Dust collector', out: 'Machine', fan: 'Exhaust fan' };
 export const itemName = (s: Settings, t: ItemType): string => (s.system === 'dust' ? DUST_NAME : ITEM_NAME)[t];
 /** How a fitting is joined to the duct. Written on drawings and lists; it does not change any cut size. */
-export const JOINS = ['Collar', 'Countersunk', 'Splice (coupling)', 'Crimped end', 'Flange', 'Slip and drive', 'Clamp (quick connect)', 'Welded'] as const;
-export type Join = (typeof JOINS)[number];
+export const JOIN_GROUPS = {
+  'Round': ['Crimped end', 'Beaded crimp', 'Splice (coupling)', 'Drawband', 'Clamp (quick connect)', 'Rolled lip and clamp ring', 'Van Stone flange', 'Angle ring flange'],
+  'Square and rectangular': ['Slip and drive', 'Standing S', 'Standing S and drive', 'TDC / TDF flange', 'Ductmate flange', 'Companion angle flange', 'Flange'],
+  'Branch and take-off': ['Collar', 'Spin-in collar', 'Dovetail collar', 'Flanged collar', 'Saddle tap', 'Conical tap', 'Bellmouth', 'Countersunk'],
+  'Other': ['Welded', 'Flexible connector', 'Sleeve and sealant'],
+} as const;
+export type Join = (typeof JOIN_GROUPS)[keyof typeof JOIN_GROUPS][number];
+export const JOINS = Object.values(JOIN_GROUPS).flat() as unknown as [Join, ...Join[]];
 /** Settings a new dust collection job starts with. */
 export const DUST: Partial<Settings> = { system: 'dust', shape: 'round', branch: 'wye', running: 1, minBranch: 4000, minMain: 3500, maxVelocity: 6000 };
 /** Usual woodshop machines. Starting numbers only: the maker's figures for the machine come first. */
@@ -94,3 +106,11 @@ export const MACHINES: { name: string; cfm: number; port: string }[] = [
 ];
 export const WEIGHT_PER_FT2: Record<number, number> = { 26: 0.906, 24: 1.156, 22: 1.406, 20: 1.656, 18: 2.156 };
 export const newId = (): string => crypto.randomUUID();
+
+/** The housing of a collector or unit, ft. */
+export const housing = (i: Pick<Item, 'w' | 'd' | 'h'>) => ({ w: i.w ?? 5, d: i.d ?? 5, h: i.h ?? 4 });
+/** From the middle of a collector or unit to the side a duct leaves by, going in direction u. Any side will do. */
+export function toFace(i: Pick<Item, 'w' | 'd' | 'h'>, u: { x: number; y: number }): number {
+  const { w, d } = housing(i), ax = Math.abs(u.x), ay = Math.abs(u.y);
+  return Math.min(ax > 1e-9 ? w / 2 / ax : Infinity, ay > 1e-9 ? d / 2 / ay : Infinity, Math.max(w, d));
+}

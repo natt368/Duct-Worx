@@ -4,7 +4,7 @@ import { flat, iso } from '../core/draw';
 import { TY, make, std, type Fitting } from '../core/fittings';
 import { inch } from '../core/format';
 import { TEST_PIECE } from '../core/safety';
-import { JOINS, WEIGHT_PER_FT2, newId, type ExtraFitting, type Join, type Params } from '../core/types';
+import { JOIN_GROUPS, WEIGHT_PER_FT2, newId, type ExtraFitting, type Join, type Params } from '../core/types';
 import { useStore, type Draft } from '../state/store';
 import { fittingDxf, fittingPdf } from './exports';
 import { Field } from './Field';
@@ -50,6 +50,8 @@ export function Fittings({ onSettings }: { onSettings: () => void }) {
   const select = (next: typeof current) => { setSaid(''); useStore.setState({ current: next }); };
   const join = src === 'new' ? undefined : project.joins?.[title] ?? project.settings.join;
   if (built && join) built = { ...built, K: [...built.K, ['Connection', join]] };
+  const noted = (src === 'extra' ? extra!.note : src === 'plan' ? project.notes?.[title] : undefined)?.trim();
+  if (built && noted) built = { ...built, K: [...built.K, ['Note', noted]] };
   const drawn = built && { type: q.type, label: title, qty: q.qty, par: q.par, b: built };
 
   const row = (rows: [string, string][]) => rows.map(([a, b], i) => <tr key={i}><td>{a}</td><td>{b}</td></tr>);
@@ -117,10 +119,26 @@ export function Fittings({ onSettings }: { onSettings: () => void }) {
               commit({ ...project, joins });
             }}>
               <option value="">{project.settings.join ? `Job usual: ${project.settings.join}` : 'Not set'}</option>
-              {JOINS.map((j) => <option key={j}>{j}</option>)}
+              {Object.entries(JOIN_GROUPS).map(([group, list]) => <optgroup key={group} label={group}>{list.map((j) => <option key={j}>{j}</option>)}</optgroup>)}
             </select>
           </label>
         )}
+        {src !== 'new' && (() => {
+          const note = src === 'extra' ? extra!.note ?? '' : project.notes?.[title] ?? '';
+          const keep = (v: string, done: boolean) => {
+            const t = v.trim() ? v : undefined;
+            if (src === 'extra') return (done ? commit : preview)(withExtra({ note: t }));
+            const notes = { ...project.notes };
+            if (t) notes[title] = t; else delete notes[title];
+            (done ? commit : preview)({ ...project, notes });
+          };
+          return (
+            <label className="field">Notes on this fitting
+              <textarea key={title} rows={3} defaultValue={note} placeholder="Shown on the material list, the shop drawing and the spreadsheet" maxLength={2000}
+                onBlur={(e) => keep(e.target.value, true)} onChange={(e) => keep(e.target.value, false)} />
+            </label>
+          );
+        })()}
         {Object.keys(project.fittingOverrides).some((k) => !c.F[k]) && (
           <p><button onClick={() => commit({ ...project, fittingOverrides: Object.fromEntries(Object.entries(project.fittingOverrides).filter(([k]) => c.F[k])) })}>Forget hand settings that no longer match a fitting</button></p>
         )}

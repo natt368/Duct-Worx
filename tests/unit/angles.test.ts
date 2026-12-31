@@ -164,7 +164,7 @@ describe('second review', () => {
     const p = job(), c = calc(p);
     c.E.length = 0;
     c.extra.push(...[1, 2, 3].map(() => ({ s: c.extra[0]?.s ?? { t: '4"', r: true as const, w: 4, de: 4, area: 0.087 }, len: 0.1, duct: 'm' })));
-    expect(materials(p, c).map((r) => r[1]).join()).toContain('(1 × 5 ft joints)');
+    expect(materials(p, c).map((r) => r[1]).join()).toContain('(1 × 10 ft joints)');
   });
   it('treats a slightly kinked main as the main, and says so', () => {
     const p = job();

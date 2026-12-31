@@ -4,7 +4,7 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { blows, ductEnds, faceOf, key, type Calc, type XY, nearestOn } from '../core/calc';
 import { addDucts, addOpening, placeItem, anywhere, extent, connect, dragEnd, exactEnd, inBuilding, move, onWall, quant, resizeRoom, newRun, resizeBuilding, snapPoint, snapValue, straighten, type Ref } from '../core/edit';
 import { feet, parseFeet, whole } from '../core/format';
-import { newId, type Duct, type Project } from '../core/types';
+import { housing, newId, type Duct, type Project } from '../core/types';
 import { looking, useStore, type Selection } from '../state/store';
 import { BottomStrip, TopStrip, Zoom } from './Overlay';
 import { snapOptions } from './Settings';
@@ -466,7 +466,7 @@ const Drawing = memo(function Drawing({ project: P, c, k, sel }: { project: Proj
         /* an outlet with a size typed in is drawn that size */
         const face = o.type === 'out' ? faceOf(o) : null;
         const w = face ? Math.max(face.w, 6 / k) : z, d = face ? Math.max(face.d, 6 / k) : z, edge = h ? 'var(--ink)' : col, thick = (h ? 4 : 2) / k;
-        const reachW = Math.max(w, 12 / k), reachD = Math.max(d, 12 / k);
+        const reachW = Math.max(o.type === 'unit' ? housing(o).w : w, 12 / k), reachD = Math.max(o.type === 'unit' ? housing(o).d : d, 12 / k);
         /* the unit's arrow is inside its square; a fan's points away from it */
         const go = o.type === 'out' ? null : blows(P, o), turn = go ? (Math.atan2(go.y, go.x) * 180) / Math.PI : 0;
         /* a fan's openings, drawn as bars across the flow: inlet behind it, outlet in front */
@@ -500,7 +500,9 @@ const Drawing = memo(function Drawing({ project: P, c, k, sel }: { project: Proj
               </>
             ) : (
               <>
-                <rect x={o.x - z / 2} y={o.y - z / 2} width={z} height={z} fill={o.type === 'unit' ? 'var(--duct)' : 'var(--sheet)'} stroke={h ? 'var(--ink)' : col} strokeWidth={(h ? 4 : 2) / k} />
+                {o.type === 'unit'
+                  ? <rect data-testid="housing" x={o.x - housing(o).w / 2} y={o.y - housing(o).d / 2} width={housing(o).w} height={housing(o).d} fill="var(--duct)" stroke={h ? 'var(--ink)' : col} strokeWidth={(h ? 4 : 2) / k} />
+                  : <rect x={o.x - z / 2} y={o.y - z / 2} width={z} height={z} fill="var(--sheet)" stroke={h ? 'var(--ink)' : col} strokeWidth={(h ? 4 : 2) / k} />}
                 {o.type === 'out'
                   ? <path d={`M${o.x - z / 2} ${o.y - z / 2}l${z} ${z}m0 ${-z}l${-z} ${z}`} stroke={col} strokeWidth={lw} />
                   : <path data-testid="flow" transform={`rotate(${turn} ${o.x} ${o.y})`} d={`M${o.x - z * 0.25} ${o.y}h${z * 0.45}m${-z * 0.18} ${-z * 0.18}l${z * 0.18} ${z * 0.18}l${-z * 0.18} ${z * 0.18}`} fill="none" stroke="var(--on)" strokeWidth={2.5 / k} />}
