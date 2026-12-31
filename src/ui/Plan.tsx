@@ -521,7 +521,7 @@ const Drawing = memo(function Drawing({ project: P, c, k, sel }: { project: Proj
           : <Label key={i} x={x} y={y - o} fs={fs} k={k}>{text}</Label>;
       })}
       {P.items.map((o) => {
-        const z = (o.type === 'out' ? faceOf(o)?.d : undefined) ?? Math.max(o.type === 'unit' ? 5 : 2, (o.type === 'unit' ? 34 : 18) / k);
+        const z = (o.type === 'out' ? faceOf(o)?.d : undefined) ?? (o.type === 'unit' ? Math.max(housing(o).d, 34 / k) : Math.max(2, 18 / k));
         /* keep the words clear of a fan's arrow */
         const way = o.type === 'fan' ? blows(P, o).y : 0, under = way > 0 ? z * 0.95 : 0, over = way < 0 ? z * 0.95 : 0;
         return (

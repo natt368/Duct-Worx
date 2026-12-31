@@ -58,7 +58,7 @@ export interface Item { id: string; type: ItemType; x: number; y: number; cfm: n
 export const HEADINGS = ['right', 'down', 'left', 'up', 'roof'] as const;
 export type Heading = (typeof HEADINGS)[number];
 export type Params = Record<string, number>;
-export interface ExtraFitting { id: string; type: string; name: string; qty: number; par: Params; note?: string }
+export interface ExtraFitting { id: string; type: string; name: string; qty: number; par: Params; note?: string; join?: Join }
 
 export interface Project {
   app: 'DUCT WORX';

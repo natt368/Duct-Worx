@@ -48,7 +48,7 @@ const projectSchema = z.object({
   fittingOverrides: z.record(z.string(), params).default({}),
   joins: z.record(z.string(), z.enum(JOINS)).optional(),
   notes: z.record(z.string(), z.string().max(2000)).optional(),
-  extraFittings: z.array(z.object({ id, type: z.string().refine((t) => Object.hasOwn(TY, t)), name: text, qty: num.int().min(1).max(999), par: params, note: z.string().max(2000).optional() })).max(2000).default([]),
+  extraFittings: z.array(z.object({ id, type: z.string().refine((t) => Object.hasOwn(TY, t)), name: text, qty: num.int().min(1).max(999), par: params, note: z.string().max(2000).optional(), join: z.enum(JOINS).optional() })).max(2000).default([]),
   /* only a picture held inside the file is accepted, never an address to fetch */
   background: z.object({
     data: z.string().max(12_000_000).regex(/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/),

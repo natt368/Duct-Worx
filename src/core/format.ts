@@ -21,8 +21,13 @@ export function parseFeet(s: string): number | null {
   if (m) return +m[1] / 12;
   m = t.match(/^(\d*\.?\d+)\s*(?:'|ft)?$/i);
   if (m) return +m[1];
-  m = t.match(/^(\d+)\s*(?:'|ft|-)\s*(\d+(?:\.\d+)?)\s*"?$/i);
-  return m ? +m[1] + +m[2] / 12 : null;
+  /* inches can carry a fraction, as the labels show them: 14' 1 11/16" or 6 1/2" */
+  const ins = (w?: string, a?: string, b?: string) => (w ? +w : 0) + (a ? +a / +b! : 0);
+  m = t.match(/^(?:(\d+)\s+)?(\d+)\/(\d+)\s*"$/);
+  if (m && +m[3]) return ins(m[1], m[2], m[3]) / 12;
+  m = t.match(/^(\d+)\s*(?:'|ft|-)\s*(\d+(?:\.\d+)?)?\s*(?:(\d+)\/(\d+))?\s*"?$/i);
+  if (m && (m[2] || m[3]) && (!m[3] || +m[4])) return +m[1] + ins(m[2], m[3], m[4]) / 12;
+  return null;
 }
 
 export const safeName = (t: string): string =>

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { calc } from '../../src/core/calc';
 import { make, std } from '../../src/core/fittings';
+import { setLength } from '../../src/core/edit';
+import { feet, parseFeet } from '../../src/core/format';
+import { jobFittings } from '../../src/core/report';
 import { materials, summarize } from '../../src/core/report';
 import { DEFAULTS, newProject } from '../../src/core/schema';
 import { toFace, type Project } from '../../src/core/types';
@@ -62,5 +65,53 @@ describe('Opus math review fixes', () => {
     const out = calc(p).E.find((e) => e.second)!;
     expect(out.v).toBeLessThanOrEqual((p.settings.maxVelocity ?? 6000) + 1);
     expect(out.s.w).toBeGreaterThanOrEqual(7);
+  });
+});
+
+describe('glitch fixes', () => {
+  it('typing a length moves the free end, and never cuts a machine off', () => {
+    const p = job([20]);
+    p.ducts.push({ id: 'spur', x1: 25, y1: 10, x2: 25, y2: 20 });
+    expect(setLength(p, 'd0', 10)).toMatch(/Both ends are joined/);
+    const q = setLength(p, 'spur', 6) as Project;
+    expect(q.ducts.find((d) => d.id === 'spur')).toMatchObject({ x1: 25, y1: 10, x2: 25, y2: 16 });
+    /* drawn from the free end toward the unit: that free end is the one that moves */
+    const r = newProject('t', {});
+    r.items.push({ id: 'u', type: 'unit', x: 5, y: 10, cfm: 500, name: '' });
+    r.ducts.push({ id: 'x', x1: 30, y1: 10, x2: 5, y2: 10 });
+    const t = setLength(r, 'x', 15) as Project;
+    expect(t.ducts[0]).toMatchObject({ x1: 20, y1: 10, x2: 5, y2: 10 });
+    expect(setLength(r, 'x', 900)).toMatch(/600 ft/);
+  });
+  it('reads back every length it shows', () => {
+    for (const v of [14.140625, 10.5 + 1 / 24, 0.5, 7, 3.0052083]) expect(parseFeet(feet(v))).toBeCloseTo(Math.round(v * 192) / 192, 6);
+    expect(parseFeet('6 1/2"')).toBeCloseTo(6.5 / 12, 9);
+    expect(parseFeet("10' 6 1/2\"")).toBeCloseTo(10 + 6.5 / 12, 9);
+    expect(parseFeet("10' 1/4\"")).toBeCloseTo(10 + 0.25 / 12, 9);
+  });
+  it('keeps the connection set on an extra fitting', () => {
+    const p = job([20]);
+    p.extraFittings.push({ id: 'x1', type: 'relb', name: '', qty: 2, par: std('relb', { D: 8 }), join: 'Beaded crimp' });
+    const q = jobFittings(p).find((f) => f.extra === 'x1')!;
+    expect(q.join).toBe('Beaded crimp');
+    expect(materials(p, calc(p)).some((r) => /beaded crimp/.test(r[0]))).toBe(true);
+    expect(summarize(p, calc(p)).problems.some((w) => /no longer used/.test(w.text))).toBe(false);
+  });
+  it('a wide square offset is drawable at its standard length', () => {
+    for (const [W, O] of [[40, 4], [30, 3], [36, 6]]) expect(() => make('boff', std('boff', { W, H: 14, O }), DEFAULTS)).not.toThrow();
+    expect(std('boff', { W: 20, H: 14, O: 8, L: 40 }).L).toBe(40);
+  });
+  it('at a unit with a smaller opening, the riser is the opening size and the reducer comes after it', () => {
+    const p = job([30], 1500);
+    p.items[0].open = '10'; p.items[0].z = 3;
+    const c = calc(p), r = c.risers.find((v) => v.node)!;
+    expect(r.s.w).toBe(10);
+    expect(c.E[0].tr[0].at).toBeGreaterThanOrEqual(r.off! + r.rc - 1e-6);
+  });
+  it('an outlet where the duct turns gets no side opening', () => {
+    const p = job([20]);
+    p.ducts.push({ id: 'up', x1: 25, y1: 10, x2: 25, y2: 0 });
+    p.items.push({ id: 'o2', type: 'out', x: 25, y: 0, cfm: 300, name: '' });
+    expect(materials(p, calc(p)).some((r) => r[0].startsWith('Outlet opening'))).toBe(false);
   });
 });
