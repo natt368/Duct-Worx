@@ -44,7 +44,7 @@ const projectSchema = z.object({
     ceiling: num.min(1).max(60).optional(), use: z.enum(ROOM_USES).optional(), cfm: num.min(0).max(1e7).optional(), ach: num.min(0).max(1000).optional() })).max(2000),
   openings: z.array(z.object({ id, name: text, x: coord, y: coord, width: num.positive().max(1000), vertical: z.boolean(), kind: z.enum(['door', 'overhead', 'window']).optional(), height: num.positive().max(60).optional(), sill: num.min(0).max(60).optional() })).max(2000).default([]),
   ducts: z.array(z.object({ id, x1: coord, y1: coord, x2: coord, y2: coord, size: text.optional(), shape: shape.optional(), z: height, second: z.literal(true).optional() })).max(5000),
-  items: z.array(z.object({ id, type: z.enum(['unit', 'out', 'fan']), x: coord, y: coord, cfm: num.min(0).max(1e7), name: text, open: text.optional(), z: height, dir: z.enum(HEADINGS).optional(), out: text.optional(), w: num.min(0.5).max(100).optional(), d: num.min(0.5).max(100).optional(), h: num.min(0.5).max(100).optional() })).max(5000),
+  items: z.array(z.object({ id, type: z.enum(['unit', 'out', 'fan']), x: coord, y: coord, cfm: num.min(0).max(1e7), name: text, open: text.optional(), z: height, dir: z.enum(HEADINGS).optional(), out: text.optional(), w: num.min(0.5).max(100).optional(), d: num.min(0.5).max(100).optional(), h: num.min(0.5).max(100).optional(), binD: num.min(4).max(120).optional(), binH: num.min(4).max(240).optional() })).max(5000),
   fittingOverrides: z.record(z.string(), params).default({}),
   joins: z.record(z.string(), z.enum(JOINS)).optional(),
   notes: z.record(z.string(), z.string().max(2000)).optional(),

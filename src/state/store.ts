@@ -27,6 +27,8 @@ interface State {
   drawZ: string;
   /** what the door and window tool puts down */
   opening: OpeningKind;
+  /** write each fitting's connection on the plan */
+  showJoins: boolean;
   current: Current;
   draft: Draft;
   status: Status;
@@ -39,7 +41,7 @@ interface State {
 }
 
 export const useStore = create<State>((set, get) => ({
-  project: null, base: null, past: [], future: [], sel: null, tool: 'select', mode: '2d', focus: null, current: null, drawSecond: false, drawZ: '', opening: 'door',
+  project: null, base: null, past: [], future: [], sel: null, tool: 'select', mode: '2d', focus: null, current: null, drawSecond: false, drawZ: '', opening: 'door', showJoins: true,
   draft: { type: 's2r', name: '', qty: 1, par: std('s2r', { W: 20, H: 14, D: 14 }) },
   status: saver.status,
   load: (p) => set({ project: p, base: p, past: [], future: [], sel: null, tool: 'select', mode: '2d', current: null, focus: null, drawSecond: false, drawZ: '' }),

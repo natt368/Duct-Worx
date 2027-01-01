@@ -224,3 +224,4 @@ tr.peek td { padding: 8px 0 14px; }
 .peekbox svg { background: var(--sheet); border: 1px solid var(--line, #d6dbe0); border-radius: 6px; flex: none; }
 .peekbox table.keys td { padding: 2px 12px 2px 0; border: 0; }
 .field textarea { display: block; width: 100%; box-sizing: border-box; margin-top: 4px; font: inherit; padding: 8px 10px; border: 1px solid var(--line, #c9d0d6); border-radius: 6px; resize: vertical; }
+.over-bottom .reads { align-self: center; font-size: 13px; background: var(--sheet); padding: 3px 8px; border-radius: 4px; }

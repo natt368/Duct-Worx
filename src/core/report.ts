@@ -1,8 +1,8 @@
 import { calc, key, type Calc , heading } from './calc';
 import { TY, make, type Fitting } from './fittings';
-import { whole } from './format';
+import { inch, whole } from './format';
 import { heatBtuh, parseSize } from './sizing';
-import { itemName, toFace, WEIGHT_PER_FT2, type Join, type Params, type Project, type Room } from './types';
+import { binName, itemName, toFace, WEIGHT_PER_FT2, type Join, type Params, type Project, type Room } from './types';
 
 export interface JobFitting { type: string; label: string; qty: number; par: Params; join?: Join; note?: string; b?: Fitting; err?: string; extra?: string }
 
@@ -18,13 +18,16 @@ export function jobFittings(p: Project, c: Calc = calc(p)): JobFitting[] {
     try {
       const b = make(q.type, q.par, p.settings);
       /* so it shows on screen and on the shop drawing */
-      if (join) b.K = [...b.K, ['Connection', join]];
+      if (join) { b.K = [...b.K, ['Connection', join]]; b.M = withJoin(b.M, join); }
       if (note) b.K = [...b.K, ['Note', note]];
       return { ...base, b };
     }
     catch (x) { return { ...base, err: (x as Error).message }; }
   });
 }
+
+/** Each open end's label on a fitting picture also says how it joins: 6" dia., drawband */
+export const withJoin = (M: Fitting['M'], join: string): Fitting['M'] => M.map(([at, t]) => [at, `${t}, ${join.toLowerCase()}`]);
 
 export type MatRow = [item: string, amount: string, weight: string];
 /** The material list, each fitting row with the fitting it stands for, so it can be opened. */
@@ -76,6 +79,7 @@ export function materialLines(p: Project, c: Calc): MatLine[] {
       String(q.qty), q.b ? wt((q.b.area / 144) * q.qty) : '',
     ], { label: q.label, ...(q.extra && { extra: q.extra }) })),
     ...Object.entries(c.counts).sort().map(([t, n]) => line([t, String(n), ''])),
+    ...p.items.filter((i) => i.type === 'unit' && i.binD && i.binH).map((i) => line([`${binName(i)}, ${inch(i.binD!)} across × ${inch(i.binH!)} tall${i.name ? ', for ' + i.name : ''}`, '1', ''])),
     ...(['out', 'unit', 'fan'] as const).map((t) => line([itemName(s, t), String(p.items.filter((i) => i.type === t).length), ''])).filter((x) => x.row[1] !== '0'),
   ];
   if (tot) {
@@ -243,4 +247,25 @@ export function summarize(p: Project, c: Calc): Summary {
       ? `Warming ${whole(delivered)} CFM from ${s.outsideTemp} °C to ${s.supplyTemp} °C takes about ${whole(Math.round(heatBtuh(delivered, s.outsideTemp, s.supplyTemp) / 1000) * 1000)} BTU/h of heat into the air.`
       : 'No heating needed at these numbers.',
   };
+}
+
+/** The connection set on a fitting on the plan, or the job's usual one. */
+export const joinOf = (p: Project, label: string): Join | undefined => p.joins?.[label] ?? p.settings.join;
+
+/**
+ * Where to write each fitting's connection on the plan: one spot per fitting in place, at the middle of the pieces drawn
+ * for it, with pieces less than 2 ft apart taken as the same fitting. With `all` false, only fittings joined some other
+ * way than the job's usual, which is said once instead.
+ */
+export function joinSpots(p: Project, c: Calc, all = true): { x: number; y: number; text: string; f: string }[] {
+  const out: { x: number; y: number; n: number; f: string; text: string }[] = [];
+  for (const q of c.shapes) {
+    if (!q.f || !c.F[q.f]) continue;
+    const text = joinOf(p, q.f);
+    if (!text || (!all && text === p.settings.join)) continue;
+    const x = q.p.reduce((a, v) => a + v.x, 0) / q.p.length, y = q.p.reduce((a, v) => a + v.y, 0) / q.p.length;
+    const near = out.find((o) => o.f === q.f && Math.hypot(o.x / o.n - x, o.y / o.n - y) < 2);
+    if (near) { near.x += x; near.y += y; near.n++; } else out.push({ x, y, n: 1, f: q.f, text });
+  }
+  return out.map((o) => ({ x: o.x / o.n, y: o.y / o.n, text: o.text, f: o.f }));
 }

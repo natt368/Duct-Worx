@@ -4,7 +4,8 @@ import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { blows, ductEnds, faceOf, key, type Calc, type XY, nearestOn } from '../core/calc';
 import { addDucts, addOpening, placeItem, anywhere, extent, connect, dragEnd, exactEnd, inBuilding, move, onWall, quant, resizeRoom, newRun, resizeBuilding, snapPoint, snapValue, straighten, type Ref } from '../core/edit';
 import { feet, parseFeet, whole } from '../core/format';
-import { housing, newId, type Duct, type Project } from '../core/types';
+import { joinSpots } from '../core/report';
+import { dustBin, housing, newId, type Duct, type Project } from '../core/types';
 import { looking, useStore, type Selection } from '../state/store';
 import { BottomStrip, TopStrip, Zoom } from './Overlay';
 import { snapOptions } from './Settings';
@@ -58,7 +59,7 @@ const pth = (p: XY[]) => 'M' + p.map((q) => q.x.toFixed(3) + ' ' + q.y.toFixed(3
 
 export function Plan() {
   const project = useStore((s) => s.project)!;
-  const { sel, tool, focus } = useStore();
+  const { sel, tool, focus, showJoins } = useStore();
   const [box, size] = useSize<HTMLDivElement>();
   const svg = useRef<SVGSVGElement>(null);
   const [view, setView] = useState<View | null>(() => (looking.plan[project.id] as View | undefined) ?? null);
@@ -382,6 +383,8 @@ export function Plan() {
           </>
         )}
         {tool === 'opening' && <OpeningPick />}
+        <button className="tick" aria-pressed={showJoins} title="Write each fitting's connection on the plan" onClick={() => useStore.setState({ showJoins: !showJoins })}>Connections</button>
+        {showJoins && <span className="reads" data-testid="join-usual">{s.join ? `All fittings: ${s.join.toLowerCase()}, unless marked` : 'Set the usual connection in Settings'}</span>}
         <SnapToggle />
         <label className="snap">Snap
           <select aria-label="Snap" value={s.snap} onChange={(e) => { const st = useStore.getState(); st.commit({ ...st.project!, settings: { ...st.project!.settings, snap: +e.target.value } }); }}>
@@ -400,6 +403,7 @@ function Label({ x, y, fs, k, children, ...rest }: { x: number; y: number; fs: n
 
 const Drawing = memo(function Drawing({ project: P, c, k, sel }: { project: Project; c: Calc; k: number; sel: Selection }) {
   const s = P.settings, bg = P.background, fs = 13 / k, lw = 1.5 / k;
+  const showJoins = useStore((st) => st.showJoins);
   const isSel = (kind: string, id: string) => sel?.kind === kind && sel.id === id;
   const step = k >= 14 ? 1 : k >= 5 ? 5 : 10;
   let grid = '';
@@ -511,6 +515,27 @@ const Drawing = memo(function Drawing({ project: P, c, k, sel }: { project: Proj
           </g>
         );
       })}
+      {P.items.filter((i) => i.type === 'unit').map((i) => {
+        const b = dustBin(i, i.z ?? c.E.find((e) => e.from.x === i.x && e.from.y === i.y)?.z ?? s.ductElevation);
+        return b && (
+          <g key={'bin' + i.id} data-testid="bin" pointerEvents="none">
+            <circle cx={b.x} cy={b.y} r={b.d / 2} fill={b.under ? 'none' : 'var(--sheet)'} stroke={b.under ? 'var(--on)' : 'var(--duct)'} strokeWidth={lw} strokeDasharray={b.under ? `${4 / k}` : undefined} />
+            {!b.under && <Label x={b.x} y={b.y + b.d / 2 + fs * 1.2} fs={fs} k={k}>Bin</Label>}
+          </g>
+        );
+      })}
+      {showJoins && k >= 5 && (() => {
+        /* words already on the plan near machines and units, so a connection never lands on them */
+        const w = (t: string, f = fs) => (t.length * f * 0.56) / 2, taken = P.items.flatMap((o) => [
+          { x: o.x, y: o.y - 1.2 * fs, w: w(o.name || ' '), h: fs }, { x: o.x, y: o.y + 1.5 * fs, w: w('0,000 CFM'), h: fs },
+        ]);
+        return joinSpots(P, c, false).map((q, i) => {
+          const f = fs * 0.85, y = q.y - Math.max(0.9, 14 / k), box = { x: q.x, y, w: w(q.text, f), h: f };
+          if (taken.some((t) => Math.abs(t.x - box.x) < t.w + box.w && Math.abs(t.y - box.y) < (t.h + box.h) / 2 + f * 0.2)) return null;
+          taken.push(box);
+          return <g key={'j' + i} data-testid="join" pointerEvents="none"><Label x={q.x} y={y} fs={f} k={k}>{q.text}</Label></g>;
+        });
+      })()}
       {P.rooms.map((r) => <Label key={r.id} x={r.x + 7 / k} y={r.y + fs * 1.4} fs={fs} k={k} textAnchor="start">{r.name || `Room ${feet(r.w)} × ${feet(r.h)}`}</Label>)}
       {c.E.map((e, i) => {
         const vert = e.a.x === e.b.x, w = Math.max(e.s.w / 12, 5 / k), o = w / 2 + fs * 0.45, { x, y } = e.mid;

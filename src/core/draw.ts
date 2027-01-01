@@ -9,6 +9,7 @@ import type { JobFitting, MatRow } from './report';
 import { DUST_SAFETY, SAFETY, TEST_PIECE } from './safety';
 import { solids } from './solid';
 import { housing, itemName, type Project } from './types';
+import { joinSpots } from './report';
 
 export type Style = 'cut' | 'net' | 'bend' | 'dim' | 'face' | 'room' | 'solid';
 export type LineOp = { p: Pt2[]; z?: 1; s: Style; f?: number };
@@ -147,6 +148,9 @@ export function planSheet(p: Project, c: Calc, date: string): Op[] {
     }
   });
   o.push({ t: p.name + ': duct plan', x: 28, y: 576, sz: 14 }, { t: `${s.length} × ${s.width} ft. ${date}. Not to a standard scale.`, x: 764, y: 576, sz: 9, a: 'end' }, safetyLine(), ...dustLine(p));
+  /* each fitting's connection, small, just above it */
+  if (k >= 4) joinSpots(p, c, false).forEach((q) => t(q.text, q, 0, -7, 5.5));
+  if (s.join) o.push({ t: `Connections: ${s.join.toLowerCase()} unless marked`, x: 36, y: 560, sz: 7 });
   return o;
 }
 

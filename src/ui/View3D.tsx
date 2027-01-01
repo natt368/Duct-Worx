@@ -12,7 +12,7 @@ import { SnapToggle } from './SnapToggle';
 import { OpeningPick } from './OpeningPick';
 import { DrawSide, drawHeight, sideNames } from './DrawSide';
 import { solids, type Part } from '../core/solid';
-import { housing, newId, openingRise, type Item, type Project } from '../core/types';
+import { dustBin, housing, newId, openingRise, type Item, type Project } from '../core/types';
 import { looking, useStore, type Selection } from '../state/store';
 import { BottomStrip, TopStrip, Zoom } from './Overlay';
 
@@ -104,6 +104,13 @@ function Box({ x, y, z, w, d, h, color, opacity = 1, sel, edges = true }: { x: n
       {edges && <lineSegments geometry={line} raycast={() => null}><lineBasicMaterial color={color} /></lineSegments>}
     </group>
   );
+}
+
+/** A round dust bin or drum standing on the floor. */
+function Drum({ x, y, d, h, color, sel }: { x: number; y: number; d: number; h: number; color: string; sel: Selection }) {
+  const geo = useMemo(() => new THREE.CylinderGeometry(d / 2, d / 2, h, 28), [d, h]);
+  useEffect(() => () => geo.dispose(), [geo]);
+  return <mesh geometry={geo} position={v3(x, y, h / 2)} userData={{ sel }} onClick={pick(sel)}><meshLambertMaterial color={color} /></mesh>;
 }
 
 /** Pixels covered by the strips at the top and bottom of the drawing. */
@@ -483,7 +490,15 @@ export default function View3D({ onLost }: { onLost: () => void }) {
         {project.items.map((i) => {
           const on = isSel('item', i.id), pickIt: Selection = { kind: 'item', id: i.id };
           const z = heightOf(i);
-          if (i.type === 'unit') { const b = housing(i); return <Box key={i.id} x={i.x - b.w / 2} y={i.y - b.d / 2} z={Math.max(0, z - b.h / 2)} w={b.w} d={b.d} h={b.h} color={on ? col.sel : col.fit} sel={pickIt} />; }
+          if (i.type === 'unit') {
+            const b = housing(i), bin = dustBin(i, z);
+            return (
+              <group key={i.id}>
+                <Box x={i.x - b.w / 2} y={i.y - b.d / 2} z={Math.max(0, z - b.h / 2)} w={b.w} d={b.d} h={b.h} color={on ? col.sel : col.fit} sel={pickIt} />
+                {bin && <Drum x={bin.x} y={bin.y} d={bin.d} h={bin.h} color={on ? col.sel : col.duct} sel={pickIt} />}
+              </group>
+            );
+          }
           const face = i.type === 'out' ? faceOf(i) : null, fw = face?.w ?? 1.6, fd = face?.d ?? 1.6;
           if (i.type === 'out') return <Box key={i.id} x={i.x - fw / 2} y={i.y - fd / 2} z={z - 0.15} w={fw} d={fd} h={0.3} color={on ? col.sel : c.N[i.x + ',' + i.y]?.hit ? col.ink : col.bad} sel={pickIt} />;
           /* the openings stand just proud of the housing: inlet on the back face, outlet on the front */
