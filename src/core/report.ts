@@ -87,7 +87,9 @@ export function materialLines(p: Project, c: Calc): MatLine[] {
     /* flat stock for the fittings includes their seams; straight duct is its bare surface, no seams */
     if (fit > 0.01) rows.push(line([`Flat sheet for the fittings, ${s.gauge} ga (with seams)`, whole(fit) + ' ft²', whole(fit * lb) + ' lb']));
     if (duct > 0.01) rows.push(line([`Straight duct surface, ${s.gauge} ga (no seams)`, whole(duct) + ' ft²', whole(duct * lb) + ' lb']));
-    rows.push(line([`Sheet metal total, ${s.gauge} ga`, whole(tot / lb) + ' ft²', whole(tot) + ' lb']));
+    /* the total is the lines as shown, so the numbers on the page add up */
+    const shown = (fit > 0.01 ? Math.round(fit * lb) : 0) + (duct > 0.01 ? Math.round(duct * lb) : 0), area = (fit > 0.01 ? Math.round(fit) : 0) + (duct > 0.01 ? Math.round(duct) : 0);
+    rows.push(line([`Sheet metal total, ${s.gauge} ga`, whole(area) + ' ft²', whole(shown) + ' lb']));
   }
   return rows;
 }
