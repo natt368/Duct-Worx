@@ -5,7 +5,7 @@ import { remove, setLength, splitAir } from '../core/edit';
 import { feet, parseFeet, whole } from '../core/format';
 import { roomAir } from '../core/report';
 import { parseSize } from '../core/sizing';
-import { ITEM_NAME, MACHINES, OPENINGS, itemName, openingRise, ROOM_USES, type Duct, type Item, type Opening, type Project, type Room } from '../core/types';
+import { BINS, dustBin, ITEM_NAME, MACHINES, OPENINGS, itemName, openingRise, ROOM_USES, type Duct, type Item, type Opening, type Project, type Room } from '../core/types';
 import { useStore, type Selection } from '../state/store';
 import { Field } from './Field';
 import { Icon } from './Icon';
@@ -95,6 +95,8 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
     );
   }
   const dust = project.settings.system === 'dust';
+  /* the inlet height the 3D view uses: its own, else its duct's, else the usual */
+  const binUnder = (i: Item) => dustBin(i, i.z ?? c.E.find((e) => e.from.x === i.x && e.from.y === i.y)?.z ?? project.settings.ductElevation)?.under;
   if (sel?.kind === 'item') {
     const o = project.items.find((x) => x.id === sel.id);
     if (o) return (
@@ -118,6 +120,27 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
               {optional<Item>('items', o, 'h', 'Height, ft', '4', 100)}
             </div>
             <p className="mut">Width runs left to right on the plan, depth top to bottom. Ducts can join any side; each one starts at the side it leaves by.</p>
+            {dust && (
+              <>
+                <label className="field">Dust bin
+                  <select value={o.binD && o.binH ? BINS.find((b) => b.d === o.binD && b.h === o.binH)?.name ?? 'custom' : ''} onChange={(e) => {
+                    const v = e.target.value, b = BINS.find((x) => x.name === v);
+                    commit(patch<Item>('items', o.id, v === '' ? { binD: undefined, binH: undefined } : b ? { binD: b.d, binH: b.h } : { binD: o.binD ?? 22, binH: o.binH ?? 30 }));
+                  }}>
+                    <option value="">None</option>
+                    {BINS.map((b) => <option key={b.name} value={b.name}>{b.name} ({b.d}" × {b.h}")</option>)}
+                    <option value="custom">Other size</option>
+                  </select>
+                </label>
+                {o.binD && o.binH && (
+                  <div className="flds">
+                    {optional<Item>('items', o, 'binD', 'Bin across, in', '22', 120)}
+                    {optional<Item>('items', o, 'binH', 'Bin tall, in', '30', 240)}
+                  </div>
+                )}
+                {o.binD && o.binH && <p className="mut">{binUnder(o) ? 'It stands on the floor under the collector.' : 'No room under the collector at this height, so it stands on the floor in front of it (toward the bottom of the plan).'}</p>}
+              </>
+            )}
             {str<Item>('items', o, 'out', dust ? 'Collector outlet, in (6 or 8)' : 'Fresh air intake, in (14 or 20x12)', 'Same as the duct', sizeCheck)}
             <p>
               {sideNames(dust).map((name, i) => <button key={name} onClick={() => useStore.setState({ tool: 'duct', sel: null, drawSecond: i === 1 })}>Draw duct from the {name.toLowerCase()}</button>)}

@@ -49,6 +49,8 @@ export interface Duct { second?: true; id: string; x1: number; y1: number; x2: n
 export interface Item { id: string; type: ItemType; x: number; y: number; cfm: number; name: string; open?: string;
   /** a collector or unit's housing, ft: across, front to back, and tall. Blank = 5, 5 and 4 */
   w?: number; d?: number; h?: number;
+  /** a collector's dust bin or drum, inches across and tall; blank = none */
+  binD?: number; binH?: number;
   /** outlet, unit or fan height above the floor, ft; blank = at duct height */
   z?: number;
   /** which way a unit or fan blows on the plan; blank = worked out from the duct or the nearest wall */
@@ -113,4 +115,21 @@ export const housing = (i: Pick<Item, 'w' | 'd' | 'h'>) => ({ w: i.w ?? 5, d: i.
 export function toFace(i: Pick<Item, 'w' | 'd' | 'h'>, u: { x: number; y: number }): number {
   const { w, d } = housing(i), ax = Math.abs(u.x), ay = Math.abs(u.y);
   return Math.min(ax > 1e-9 ? w / 2 / ax : Infinity, ay > 1e-9 ? d / 2 / ay : Infinity, Math.max(w, d));
+}
+
+/** Usual dust bins, inches: across and tall. */
+export const BINS: { name: string; d: number; h: number }[] = [
+  { name: '20 gal can', d: 20, h: 24 },
+  { name: '30 gal drum', d: 18.5, h: 29.5 },
+  { name: '55 gal drum', d: 22.5, h: 33.5 },
+];
+export const binName = (i: Pick<Item, 'binD' | 'binH'>) => BINS.find((b) => b.d === i.binD && b.h === i.binH)?.name ?? 'Dust bin';
+/**
+ * Where a collector's bin stands, ft: on the floor under the collector if it fits below the box, otherwise on the floor
+ * in front of it (toward the bottom of the plan). z is the collector's inlet height.
+ */
+export function dustBin(i: Item, z: number): { x: number; y: number; d: number; h: number; under: boolean } | null {
+  if (!i.binD || !i.binH) return null;
+  const box = housing(i), d = i.binD / 12, h = i.binH / 12, under = Math.max(0, z - box.h / 2) >= h - 0.01;
+  return { x: i.x, y: under ? i.y : i.y + box.d / 2 + d / 2 + 0.25, d, h, under };
 }

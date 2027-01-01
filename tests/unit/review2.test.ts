@@ -3,10 +3,11 @@ import { calc } from '../../src/core/calc';
 import { make, std } from '../../src/core/fittings';
 import { setLength } from '../../src/core/edit';
 import { feet, parseFeet } from '../../src/core/format';
-import { jobFittings } from '../../src/core/report';
+import { jobFittings, joinSpots } from '../../src/core/report';
+import { readProject, writeProject } from '../../src/core/schema';
 import { materials, summarize } from '../../src/core/report';
 import { DEFAULTS, newProject } from '../../src/core/schema';
-import { toFace, type Project } from '../../src/core/types';
+import { dustBin, toFace, type Project } from '../../src/core/types';
 
 /** A 40 × 30 building with a makeup air unit at (5, 10) and one straight round run along y = 10. */
 const job = (pieces: number[], cfm = 800): Project => {
@@ -114,4 +115,42 @@ describe('glitch fixes', () => {
     p.items.push({ id: 'o2', type: 'out', x: 25, y: 0, cfm: 300, name: '' });
     expect(materials(p, calc(p)).some((r) => r[0].startsWith('Outlet opening'))).toBe(false);
   });
+});
+
+describe('dust bin and connection labels', () => {
+  it('a bin stands under the collector when it fits, in front when it does not, and is on the list', () => {
+    const p = job([20]);
+    p.items[0].binD = 22.5; p.items[0].binH = 33.5;
+    const under = dustBin(p.items[0], 13)!, front = dustBin(p.items[0], 3)!;
+    expect(under).toMatchObject({ x: 5, y: 10, under: true });
+    expect(front.under).toBe(false);
+    expect(front.y).toBeCloseTo(10 + 2.5 + 22.5 / 24 + 0.25, 9);
+    expect(materials(p, calc(p)).some((r) => r[0].startsWith('55 gal drum, 22 1/2" across × 33 1/2" tall'))).toBe(true);
+    const back = readProject(writeProject(p));
+    expect(back.items[0]).toMatchObject({ binD: 22.5, binH: 33.5 });
+  });
+  it('writes each fitting\u2019s connection once on the plan and on its picture labels', () => {
+    const p = job([20, 20]);
+    p.ducts[1] = { id: 'd1', x1: 25, y1: 10, x2: 25, y2: 28 };
+    p.items[1] = { ...p.items[1], x: 25, y: 28 };
+    const c = calc(p), elbow = Object.keys(c.F).find((f) => /elbow/.test(f))!;
+    expect(joinSpots(p, c)).toEqual([]);
+    p.joins = { [elbow]: 'Crimped end' };
+    const spots = joinSpots(p, calc(p));
+    expect(spots).toHaveLength(1);
+    expect(Math.hypot(spots[0].x - 25, spots[0].y - 10)).toBeLessThan(2);
+    const q = jobFittings(p).find((f) => f.label === elbow)!;
+    expect(q.b!.M.every(([, t]) => t.endsWith(', crimped end'))).toBe(true);
+  });
+});
+
+it('the plan marks only fittings joined differently from the usual', () => {
+  const p = job([20, 20]);
+  p.ducts[1] = { id: 'd1', x1: 25, y1: 10, x2: 25, y2: 28 };
+  p.items[1] = { ...p.items[1], x: 25, y: 28 };
+  p.settings.join = 'Crimped end';
+  const c = calc(p), elbow = Object.keys(c.F).find((f) => /elbow/.test(f))!;
+  expect(joinSpots(p, c, false)).toEqual([]);
+  p.joins = { [elbow]: 'Drawband' };
+  expect(joinSpots(p, calc(p), false).map((q) => q.text)).toEqual(['Drawband']);
 });

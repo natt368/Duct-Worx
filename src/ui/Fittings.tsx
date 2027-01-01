@@ -6,6 +6,7 @@ import { inch } from '../core/format';
 import { TEST_PIECE } from '../core/safety';
 import { JOIN_GROUPS, WEIGHT_PER_FT2, newId, type ExtraFitting, type Join, type Params } from '../core/types';
 import { useStore, type Draft } from '../state/store';
+import { withJoin } from '../core/report';
 import { fittingDxf, fittingPdf } from './exports';
 import { Field } from './Field';
 import { SheetMetalNote } from './Materials';
@@ -50,7 +51,7 @@ export function Fittings({ onSettings }: { onSettings: () => void }) {
   const select = (next: typeof current) => { setSaid(''); useStore.setState({ current: next }); };
   const own = src === 'extra' ? extra!.join : src === 'plan' ? project.joins?.[title] : undefined;
   const join = src === 'new' ? undefined : own ?? project.settings.join;
-  if (built && join) built = { ...built, K: [...built.K, ['Connection', join]] };
+  if (built && join) built = { ...built, K: [...built.K, ['Connection', join]], M: withJoin(built.M, join) };
   const noted = (src === 'extra' ? extra!.note : src === 'plan' ? project.notes?.[title] : undefined)?.trim();
   if (built && noted) built = { ...built, K: [...built.K, ['Note', noted]] };
   const drawn = built && { type: q.type, label: title, qty: q.qty, par: q.par, b: built };
