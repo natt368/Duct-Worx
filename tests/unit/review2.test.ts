@@ -120,14 +120,17 @@ describe('glitch fixes', () => {
 describe('dust bin and connection labels', () => {
   it('a bin stands under the collector when it fits, in front when it does not, and is on the list', () => {
     const p = job([20]);
-    p.items[0].binD = 22.5; p.items[0].binH = 33.5;
+    p.items[0].binD = 23.5; p.items[0].binH = 35;
     const under = dustBin(p.items[0], 13)!, front = dustBin(p.items[0], 3)!;
     expect(under).toMatchObject({ x: 5, y: 10, under: true });
     expect(front.under).toBe(false);
-    expect(front.y).toBeCloseTo(10 + 2.5 + 22.5 / 24 + 0.25, 9);
-    expect(materials(p, calc(p)).some((r) => r[0].startsWith('55 gal drum, 22 1/2" across × 33 1/2" tall'))).toBe(true);
+    expect(front.y).toBeCloseTo(10 + 2.5 + 23.5 / 24 + 0.25, 9);
+    /* 35" plus 3" for the lid must fit under the box */
+    expect(dustBin(p.items[0], 2 + 38 / 12)!.under).toBe(true);
+    expect(dustBin(p.items[0], 2 + 37 / 12)!.under).toBe(false);
+    expect(materials(p, calc(p)).some((r) => r[0].startsWith('55 gal drum, 23 1/2" across × 35" tall'))).toBe(true);
     const back = readProject(writeProject(p));
-    expect(back.items[0]).toMatchObject({ binD: 22.5, binH: 33.5 });
+    expect(back.items[0]).toMatchObject({ binD: 23.5, binH: 35 });
   });
   it('writes each fitting\u2019s connection once on the plan and on its picture labels', () => {
     const p = job([20, 20]);
@@ -153,4 +156,42 @@ it('the plan marks only fittings joined differently from the usual', () => {
   expect(joinSpots(p, c, false)).toEqual([]);
   p.joins = { [elbow]: 'Drawband' };
   expect(joinSpots(p, calc(p), false).map((q) => q.text)).toEqual(['Drawband']);
+});
+
+describe('second math check fixes', () => {
+  it('reads fractions under an inch after feet', () => {
+    expect(parseFeet("42' 11/16\"")).toBeCloseTo(42 + 11 / 16 / 12, 9);
+    expect(parseFeet("42' 1 1/16\"")).toBeCloseTo(42 + 17 / 16 / 12, 9);
+    for (let i = 0; i < 2000; i++) { const v = Math.round(Math.random() * 600 * 192) / 192; expect(parseFeet(feet(v))).toBeCloseTo(v, 6); }
+  });
+  it('dust pressure follows each machine\u2019s own air when one runs at a time', () => {
+    const p = newProject('t', { system: 'dust', shape: 'round', branch: 'wye', running: 1, length: 60, width: 40 });
+    p.items.push({ id: 'u', type: 'unit', x: 5, y: 10, cfm: 1500, name: '', z: 13 });
+    p.items.push({ id: 'big', type: 'out', x: 30, y: 30, cfm: 800, name: 'Planer', open: '6', z: 13 });
+    p.items.push({ id: 'small', type: 'out', x: 45, y: 10, cfm: 400, name: 'Saw', open: '4', z: 13 });
+    p.ducts.push({ id: 'm', x1: 5, y1: 10, x2: 25, y2: 10 }, { id: 'b', x1: 25, y1: 10, x2: 30, y2: 30 }, { id: 'r', x1: 25, y1: 10, x2: 45, y2: 10 });
+    const c = calc(p), main = c.E.find((e) => e.duct === 'm')!;
+    /* the main is sized for the bigger machine... */
+    expect(main.q).toBe(800);
+    /* ...but the saw's path is priced with the saw's own 400 CFM on it, so the worst is lower than pricing every section at its size air */
+    const everySectionFull = Math.max(...Object.values(c.N).filter((n) => n.out).map((n) => n.dp));
+    expect(c.worst).toBeGreaterThan(0.5);
+    expect(c.worst).toBeLessThan(everySectionFull - 0.1);
+    /* with both running, each path carries both machines' air on the shared main: back to the full figure */
+    p.settings.running = 2;
+    const both = calc(p);
+    expect(both.worst).toBeCloseTo(Math.max(...Object.values(both.N).filter((n) => n.out).map((n) => n.dp)), 6);
+  });
+  it('a riser between level ducts stays the incoming size, the reducer after it', () => {
+    const p = job([20, 20], 2000);
+    p.ducts[1].z = 16; p.items.push({ id: 'mid', type: 'out', x: 25, y: 10, cfm: 800, name: '' });
+    const c = calc(p), up = c.risers.find((r) => r.z1 === 16)!, into = c.E.find((e) => e.duct === 'd0')!, out = c.E.find((e) => e.duct === 'd1')!;
+    expect(up.s.t).toBe(into.s.t);
+    if (out.s.t !== into.s.t) expect(out.tr[0].at).toBeGreaterThanOrEqual(up.rc - 1e-6);
+  });
+  it('the sheet metal total is the sum of the lines shown', () => {
+    const p = job([23.3, 17.7]);
+    const rows = materials(p, calc(p)), lb = (t: string) => +(rows.find((r) => r[0].startsWith(t))?.[2].replace(/[^\d]/g, '') ?? 0);
+    expect(lb('Sheet metal total')).toBe(lb('Flat sheet for the fittings') + lb('Straight duct surface'));
+  });
 });

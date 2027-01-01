@@ -8,7 +8,7 @@ import { SHEET_WIDTH, type Layout } from './nest';
 import type { JobFitting, MatRow } from './report';
 import { DUST_SAFETY, SAFETY, TEST_PIECE } from './safety';
 import { solids } from './solid';
-import { housing, itemName, type Project } from './types';
+import { dustBin, housing, itemName, type Project } from './types';
 import { joinSpots } from './report';
 
 export type Style = 'cut' | 'net' | 'bend' | 'dim' | 'face' | 'room' | 'solid';
@@ -148,6 +148,11 @@ export function planSheet(p: Project, c: Calc, date: string): Op[] {
     }
   });
   o.push({ t: p.name + ': duct plan', x: 28, y: 576, sz: 14 }, { t: `${s.length} × ${s.width} ft. ${date}. Not to a standard scale.`, x: 764, y: 576, sz: 9, a: 'end' }, safetyLine(), ...dustLine(p));
+  /* a collector's dust bin, drawn as a circle where it stands */
+  for (const i of p.items) {
+    const b = i.type === 'unit' ? dustBin(i, i.z ?? c.E.find((e) => e.from.x === i.x && e.from.y === i.y)?.z ?? s.ductElevation) : null;
+    if (b) o.push({ p: Array.from({ length: 24 }, (_, n): Pt2 => X({ x: b.x + (b.d / 2) * Math.cos((n * Math.PI) / 12), y: b.y + (b.d / 2) * Math.sin((n * Math.PI) / 12) })), z: 1, s: b.under ? 'dim' : 'cut' });
+  }
   /* each fitting's connection, small, just above it */
   if (k >= 4) joinSpots(p, c, false).forEach((q) => t(q.text, q, 0, -7, 5.5));
   if (s.join) o.push({ t: `Connections: ${s.join.toLowerCase()} unless marked`, x: 36, y: 560, sz: 7 });

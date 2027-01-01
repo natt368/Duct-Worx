@@ -14,6 +14,8 @@ export interface Edge {
   g: number; tight: boolean; net: number; poly: XY[]; mid: XY;
   /** duct centre height, ft, and pressure lost in any riser at its start */
   z: number; loss: number;
+  /** loss coefficient of the turn or branch at its start, in velocity pressures */
+  kt?: number;
   /** the first section of the straight pipe this one carries on, with nothing cut between them */
   pipe?: Edge;
 }
@@ -263,6 +265,7 @@ function one(p: Project, second: boolean): Calc {
   const counts: Record<string, number> = {}, F: Record<string, PlanFitting> = {}, shapes: Calc['shapes'] = [];
   const add = (t: string) => (counts[t] = (counts[t] || 0) + 1);
   let worst = 0;
+  const drops: { n: Node; drop: number }[] = [];
 
   /* fittings: every joint becomes real pieces, and their lengths come off the straight duct */
   /* `free` fittings let the sizes set by hand in Fittings win over the ones from the plan */
@@ -355,7 +358,8 @@ function one(p: Project, second: boolean): Calc {
     }
     const par = n.par!;
     const turn = par.inn && bend(par.inn, e) > STRAIGHT && !differs(par.inn.z, e.z), u = dir(e);
-    n.dp = par.dp + e.loss + (e.len * friction(e.q, e.s.de)) / 100 + (turn ? (par.kids.length > 1 ? LOSS.branch : LOSS.elbow) * velocityPressure(e.v) : 0);
+    e.kt = turn ? (par.kids.length > 1 ? LOSS.branch : LOSS.elbow) : 0;
+    n.dp = par.dp + e.loss + (e.len * friction(e.q, e.s.de)) / 100 + e.kt * velocityPressure(e.v);
     let drop = 0, fall: Riser | undefined;
     const dz = n.out ? itemZ[key(n)] : undefined;
     if (dz !== undefined && differs(dz, e.z)) {
@@ -366,12 +370,13 @@ function one(p: Project, second: boolean): Calc {
       if (k.length) add(`Take-off for a drop, ${own.t} (lay out on site)`);
       else climbs.push({ e, rc: r.rc });
     }
-    if (n.out && !n.loose) worst = Math.max(worst, n.dp + drop);
+    if (n.out && !n.loose) { worst = Math.max(worst, n.dp + drop); drops.push({ n, drop }); }
     if (n.out && !n.loose && !dust && k.some((c) => bend(e, c) <= 15 && !differs(c.z, e.z)) && dz === undefined) add(`Outlet opening in the side of the duct, ${(open[key(n)] ?? sizeFor(n.own, set)).t} (cut on site)`);
     /* ducts leaving at another height climb or fall here */
     for (const c of k)
       if (differs(c.z, e.z)) {
-        const r = vertical(n, e.z, c.z, c.s, c.q, c.duct, u, dir(c));
+        /* one duct on: the riser stays the size coming in, and any change of size comes after its top elbow */
+        const r = vertical(n, e.z, c.z, k.length === 1 ? e.s : c.s, c.q, c.duct, u, dir(c));
         c.loss = lossIn(r, c.q);
         climbs.push({ c, e: k.length === 1 ? e : undefined, rc: r.rc });
       }
@@ -485,6 +490,26 @@ function one(p: Project, second: boolean): Calc {
       const L = q ? q.par.L / 12 : 0, wall = round ? h / slope(c) : h;
       c.t0 = wall + L;
       if (q) c.tr.push({ at: wall, L, a: c.s.w, b: c.s.w, f: q.label });
+    }
+  }
+
+  /*
+   * With dust, each section is sized for the machines that can run at once past it, but the pressure a machine sees
+   * is its own air (and the others running with it) along its own path, not the biggest machine's air on every section.
+   */
+  if (dust) {
+    worst = 0;
+    for (const { n: m, drop } of drops) {
+      let dp = drop, at: Node | undefined = m;
+      while (at?.inn) {
+        const e = at.inn, others = [...e.flows], i = others.indexOf(m.own);
+        if (i >= 0) others.splice(i, 1);
+        const q = Math.min(e.q, m.own + others.sort((a, b) => b - a).slice(0, Math.max(0, (set.running ?? 1) - 1)).reduce((a, b) => a + b, 0));
+        const share = e.q ? (q / e.q) ** 2 : 0;
+        dp += e.loss * share + (e.len * friction(q, e.s.de)) / 100 + (e.kt ?? 0) * velocityPressure(q / e.s.area);
+        at = at.par;
+      }
+      worst = Math.max(worst, dp);
     }
   }
 

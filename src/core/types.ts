@@ -117,12 +117,14 @@ export function toFace(i: Pick<Item, 'w' | 'd' | 'h'>, u: { x: number; y: number
   return Math.min(ax > 1e-9 ? w / 2 / ax : Infinity, ay > 1e-9 ? d / 2 / ay : Infinity, Math.max(w, d));
 }
 
-/** Usual dust bins, inches: across and tall. */
+/** Usual dust bins, outside sizes in inches, rings included: across and tall. */
 export const BINS: { name: string; d: number; h: number }[] = [
   { name: '20 gal can', d: 20, h: 24 },
-  { name: '30 gal drum', d: 18.5, h: 29.5 },
-  { name: '55 gal drum', d: 22.5, h: 33.5 },
+  { name: '30 gal drum', d: 19.5, h: 29.5 },
+  { name: '55 gal drum', d: 23.5, h: 35 },
 ];
+/** Room left over the bin for its lid and the hose or chute, inches. */
+export const BIN_CLEAR = 3;
 export const binName = (i: Pick<Item, 'binD' | 'binH'>) => BINS.find((b) => b.d === i.binD && b.h === i.binH)?.name ?? 'Dust bin';
 /**
  * Where a collector's bin stands, ft: on the floor under the collector if it fits below the box, otherwise on the floor
@@ -130,6 +132,6 @@ export const binName = (i: Pick<Item, 'binD' | 'binH'>) => BINS.find((b) => b.d 
  */
 export function dustBin(i: Item, z: number): { x: number; y: number; d: number; h: number; under: boolean } | null {
   if (!i.binD || !i.binH) return null;
-  const box = housing(i), d = i.binD / 12, h = i.binH / 12, under = Math.max(0, z - box.h / 2) >= h - 0.01;
+  const box = housing(i), d = i.binD / 12, h = i.binH / 12, under = Math.max(0, z - box.h / 2) >= h + BIN_CLEAR / 12 - 0.001;
   return { x: i.x, y: under ? i.y : i.y + box.d / 2 + d / 2 + 0.25, d, h, under };
 }
