@@ -516,7 +516,7 @@ const Drawing = memo(function Drawing({ project: P, c, k, sel }: { project: Proj
         );
       })}
       {P.items.filter((i) => i.type === 'unit').map((i) => {
-        const b = dustBin(i, i.z ?? c.E.find((e) => e.from.x === i.x && e.from.y === i.y)?.z ?? s.ductElevation);
+        const b = dustBin(i, i.z ?? c.E.find((e) => e.from.x === i.x && e.from.y === i.y)?.z ?? s.ductElevation, P);
         return b && (
           <g key={'bin' + i.id} data-testid="bin" pointerEvents="none">
             <circle cx={b.x} cy={b.y} r={b.d / 2} fill={b.under ? 'none' : 'var(--sheet)'} stroke={b.under ? 'var(--on)' : 'var(--duct)'} strokeWidth={lw} strokeDasharray={b.under ? `${4 / k}` : undefined} />

@@ -127,11 +127,29 @@ export const BINS: { name: string; d: number; h: number }[] = [
 export const BIN_CLEAR = 3;
 export const binName = (i: Pick<Item, 'binD' | 'binH'>) => BINS.find((b) => b.d === i.binD && b.h === i.binH)?.name ?? 'Dust bin';
 /**
- * Where a collector's bin stands, ft: on the floor under the collector if it fits below the box, otherwise on the floor
- * in front of it (toward the bottom of the plan). z is the collector's inlet height.
+ * Where a collector's bin stands, ft: on the floor under the collector if it fits below the box with room for the lid,
+ * otherwise on the floor beside it: in front (toward the bottom of the plan), behind, right or left, the first side
+ * that is inside the building and that no duct leaves by. `clear` is false when no side is. z is the inlet height.
+ * A makeup air job has no bin.
  */
-export function dustBin(i: Item, z: number): { x: number; y: number; d: number; h: number; under: boolean } | null {
-  if (!i.binD || !i.binH) return null;
-  const box = housing(i), d = i.binD / 12, h = i.binH / 12, under = Math.max(0, z - box.h / 2) >= h + BIN_CLEAR / 12 - 0.001;
-  return { x: i.x, y: under ? i.y : i.y + box.d / 2 + d / 2 + 0.25, d, h, under };
+export function dustBin(i: Item, z: number, p?: Project): { x: number; y: number; d: number; h: number; under: boolean; clear: boolean } | null {
+  if (!i.binD || !i.binH || (p && p.settings.system !== 'dust')) return null;
+  const box = housing(i), d = i.binD / 12, h = i.binH / 12;
+  if (Math.max(0, z - box.h / 2) >= h + BIN_CLEAR / 12 - 0.001) return { x: i.x, y: i.y, d, h, under: true, clear: true };
+  const out = (p?.ducts ?? []).flatMap((q) => {
+    const at1 = q.x1 === i.x && q.y1 === i.y, at2 = q.x2 === i.x && q.y2 === i.y;
+    if (!at1 && !at2) return [];
+    const dx = at1 ? q.x2 - q.x1 : q.x1 - q.x2, dy = at1 ? q.y2 - q.y1 : q.y1 - q.y2, L = Math.hypot(dx, dy) || 1;
+    return [{ x: dx / L, y: dy / L }];
+  });
+  const sides = [{ x: 0, y: 1 }, { x: 0, y: -1 }, { x: 1, y: 0 }, { x: -1, y: 0 }].map((u) => {
+    const reach = (u.x ? box.w : box.d) / 2 + d / 2 + 0.25;
+    return { x: i.x + u.x * reach, y: i.y + u.y * reach, u };
+  });
+  const ok = (q: { x: number; y: number; u: XY0 }) =>
+    (!p || (q.x - d / 2 >= 0 && q.x + d / 2 <= p.settings.length && q.y - d / 2 >= 0 && q.y + d / 2 <= p.settings.width))
+    && !out.some((v) => v.x * q.u.x + v.y * q.u.y > 0.5);
+  const at = sides.find(ok);
+  return { x: (at ?? sides[0]).x, y: (at ?? sides[0]).y, d, h, under: false, clear: !!at };
 }
+type XY0 = { x: number; y: number };
