@@ -1,4 +1,4 @@
-import { useMemo, type ReactNode } from 'react';
+import { useMemo, useState, type ReactNode } from 'react';
 import { calcOf } from './calcOf';
 import { reversed } from '../core/calc';
 import { remove, setLength, splitAir } from '../core/edit';
@@ -45,6 +45,8 @@ export function selectedName(project: Project, sel: Selection): string | null {
 
 /** The one panel on the right: the selected thing on the plan, otherwise the job settings. */
 export function SidePanel({ selection, onClose }: { selection: boolean; onClose: () => void }) {
+  /* the collector whose bin was set to Other size, so the choice stays shown while its numbers match a standard bin */
+  const [binPick, setBinPick] = useState<string | null>(null);
   const project = useStore((s) => s.project)!;
   const picked = useStore((s) => s.sel), sel = selection ? picked : null;
   const { preview, commit } = useStore.getState();
@@ -69,9 +71,10 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
     return <Field label={label} value={(o[k] as string) ?? ''} placeholder={placeholder} check={check} onPreview={(v) => preview(change(v))} onCommit={(v) => commit(change(v))} />;
   };
   /* a height or number that can be left blank to use the usual value */
-  const optional = <T extends { id: string }>(list: ListKey, o: T, k: keyof T & string, label: string, placeholder: string, max = 60) => {
+  const optional = <T extends { id: string }>(list: ListKey, o: T, k: keyof T & string, label: string, placeholder: string, max = 60, min = k === 'ceiling' ? 1 : 0) => {
     const change = (v: string) => patch<T>(list, o.id, { [k]: v.trim() === '' ? undefined : +v } as Partial<T>);
-    const check = (v: string) => (v.trim() === '' || (isFinite(+v) && +v >= (k === 'ceiling' ? 1 : 0) && +v <= max) ? null : `A number up to ${max}, or blank`);
+    /* never a value the project file would refuse when it is opened again */
+    const check = (v: string) => (v.trim() === '' || (isFinite(+v) && +v >= min && +v <= max) ? null : `A number from ${min} to ${max}, or blank`);
     return <Field label={label} value={(o[k] as number | undefined) ?? ''} placeholder={placeholder} check={check} onPreview={(v) => preview(change(v))} onCommit={(v) => commit(change(v))} />;
   };
   const del = () => {
@@ -96,7 +99,7 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
   }
   const dust = project.settings.system === 'dust';
   /* the inlet height the 3D view uses: its own, else its duct's, else the usual */
-  const binUnder = (i: Item) => dustBin(i, i.z ?? c.E.find((e) => e.from.x === i.x && e.from.y === i.y)?.z ?? project.settings.ductElevation)?.under;
+  const binAt = (i: Item) => dustBin(i, i.z ?? c.E.find((e) => e.from.x === i.x && e.from.y === i.y)?.z ?? project.settings.ductElevation, project);
   if (sel?.kind === 'item') {
     const o = project.items.find((x) => x.id === sel.id);
     if (o) return (
@@ -115,16 +118,17 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
           <>
             <h3>{dust ? 'Collector' : 'Unit'} size</h3>
             <div className="flds">
-              {optional<Item>('items', o, 'w', 'Width, ft', '5', 100)}
-              {optional<Item>('items', o, 'd', 'Depth, ft', '5', 100)}
-              {optional<Item>('items', o, 'h', 'Height, ft', '4', 100)}
+              {optional<Item>('items', o, 'w', 'Width, ft', '5', 100, 0.5)}
+              {optional<Item>('items', o, 'd', 'Depth, ft', '5', 100, 0.5)}
+              {optional<Item>('items', o, 'h', 'Height, ft', '4', 100, 0.5)}
             </div>
             <p className="mut">Width runs left to right on the plan, depth top to bottom. Ducts can join any side; each one starts at the side it leaves by.</p>
             {dust && (
               <>
                 <label className="field">Dust bin
-                  <select value={o.binD && o.binH ? BINS.find((b) => b.d === o.binD && b.h === o.binH)?.name ?? 'custom' : ''} onChange={(e) => {
+                  <select value={binPick === o.id ? 'custom' : o.binD || o.binH ? BINS.find((b) => b.d === o.binD && b.h === o.binH)?.name ?? 'custom' : ''} onChange={(e) => {
                     const v = e.target.value, b = BINS.find((x) => x.name === v);
+                    setBinPick(v === 'custom' ? o.id : null);
                     commit(patch<Item>('items', o.id, v === '' ? { binD: undefined, binH: undefined } : b ? { binD: b.d, binH: b.h } : { binD: o.binD ?? 22, binH: o.binH ?? 30 }));
                   }}>
                     <option value="">None</option>
@@ -132,13 +136,13 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
                     <option value="custom">Other size</option>
                   </select>
                 </label>
-                {o.binD && o.binH && (
+                {(o.binD || o.binH || binPick === o.id) && (
                   <div className="flds">
-                    {optional<Item>('items', o, 'binD', 'Bin across, in', '22', 120)}
-                    {optional<Item>('items', o, 'binH', 'Bin tall, in', '30', 240)}
+                    {optional<Item>('items', o, 'binD', 'Bin across, in', '22', 120, 4)}
+                    {optional<Item>('items', o, 'binH', 'Bin tall, in', '30', 240, 4)}
                   </div>
                 )}
-                {o.binD && o.binH && <p className="mut">{binUnder(o) ? 'It stands on the floor under the collector.' : 'No room under the collector at this height, so it stands on the floor in front of it (toward the bottom of the plan).'}</p>}
+                {(() => { const b = binAt(o); return b && <p className={b.clear ? 'mut' : 'bad'}>{b.under ? 'It stands on the floor under the collector, with 3" over it for the lid.' : b.clear ? 'No room under the collector at this height, so it stands on the floor beside it, on a side no duct leaves by.' : 'No room under the collector, and no free side inside the building. Move the collector or raise it.'}</p>; })()}
               </>
             )}
             {str<Item>('items', o, 'out', dust ? 'Collector outlet, in (6 or 8)' : 'Fresh air intake, in (14 or 20x12)', 'Same as the duct', sizeCheck)}

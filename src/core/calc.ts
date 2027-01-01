@@ -367,7 +367,12 @@ function one(p: Project, second: boolean): Calc {
       const r = vertical(n, e.z, dz, own, n.own, e.duct, u, undefined);
       drop = lossIn(r, n.own);
       if (!k.length) fall = r;
-      if (k.length) add(`Take-off for a drop, ${own.t} (lay out on site)`);
+      if (k.length) {
+        add(`Take-off for a drop, ${own.t} (lay out on site)`);
+        /* down to the machine's port or the register: the change of size goes at the bottom */
+        const o = open[key(n)], t = o && trans(own, o);
+        if (t) r.net = Math.max(0, r.net - t.par.L / 12);
+      }
       else climbs.push({ e, rc: r.rc });
     }
     if (n.out && !n.loose) { worst = Math.max(worst, n.dp + drop); drops.push({ n, drop }); }

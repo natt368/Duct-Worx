@@ -491,7 +491,7 @@ export default function View3D({ onLost }: { onLost: () => void }) {
           const on = isSel('item', i.id), pickIt: Selection = { kind: 'item', id: i.id };
           const z = heightOf(i);
           if (i.type === 'unit') {
-            const b = housing(i), bin = dustBin(i, z);
+            const b = housing(i), bin = dustBin(i, z, project);
             return (
               <group key={i.id}>
                 <Box x={i.x - b.w / 2} y={i.y - b.d / 2} z={Math.max(0, z - b.h / 2)} w={b.w} d={b.d} h={b.h} color={on ? col.sel : col.fit} sel={pickIt} />

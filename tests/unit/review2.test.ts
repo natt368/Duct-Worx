@@ -120,6 +120,7 @@ describe('glitch fixes', () => {
 describe('dust bin and connection labels', () => {
   it('a bin stands under the collector when it fits, in front when it does not, and is on the list', () => {
     const p = job([20]);
+    p.settings.system = 'dust';
     p.items[0].binD = 23.5; p.items[0].binH = 35;
     const under = dustBin(p.items[0], 13)!, front = dustBin(p.items[0], 3)!;
     expect(under).toMatchObject({ x: 5, y: 10, under: true });
@@ -193,5 +194,40 @@ describe('second math check fixes', () => {
     const p = job([23.3, 17.7]);
     const rows = materials(p, calc(p)), lb = (t: string) => +(rows.find((r) => r[0].startsWith(t))?.[2].replace(/[^\d]/g, '') ?? 0);
     expect(lb('Sheet metal total')).toBe(lb('Flat sheet for the fittings') + lb('Straight duct surface'));
+  });
+});
+
+describe('third Opus check fixes', () => {
+  it('a bin beside the collector takes a side no duct leaves by, inside the building', () => {
+    const p = job([20]);
+    p.settings.system = 'dust';
+    const u = p.items[0];
+    u.binD = 23.5; u.binH = 35;
+    /* the run leaves to the right; in front is free */
+    expect(dustBin(u, 3, p)).toMatchObject({ x: 5, under: false, clear: true });
+    expect(dustBin(u, 3, p)!.y).toBeGreaterThan(10);
+    /* a duct leaving toward the front: it goes behind */
+    p.ducts.push({ id: 'f', x1: 5, y1: 10, x2: 5, y2: 25 });
+    expect(dustBin(u, 3, p)!.y).toBeLessThan(10);
+    /* against the back wall too: left */
+    u.y = 2.5; p.ducts.forEach((d) => { if (d.y1 === 10) d.y1 = 2.5; if (d.y2 === 10) d.y2 = 2.5; });
+    p.items[1].y = 2.5;
+    const b = dustBin(u, 3, p)!;
+    expect(b.clear).toBe(true);
+    expect(b.x).toBeLessThan(5);
+    /* no bin in a makeup air job */
+    p.settings.system = undefined;
+    expect(dustBin(u, 3, p)).toBeNull();
+  });
+  it('a drop to a machine off a main that carries on reduces to the port at the bottom', () => {
+    const p = newProject('t', { system: 'dust', shape: 'round', branch: 'wye', length: 60, width: 30 });
+    p.items.push({ id: 'u', type: 'unit', x: 5, y: 10, cfm: 1500, name: '', z: 13 });
+    p.items.push({ id: 'j', type: 'out', x: 25, y: 10, cfm: 600, name: 'Jointer', open: '4', z: 3 });
+    p.items.push({ id: 'e', type: 'out', x: 45, y: 10, cfm: 400, name: 'Saw', open: '4', z: 13 });
+    p.ducts.push({ id: 'a', x1: 5, y1: 10, x2: 25, y2: 10 }, { id: 'b', x1: 25, y1: 10, x2: 45, y2: 10 });
+    const c = calc(p), names = Object.keys(c.F);
+    expect(names.some((f) => /reducer, 5" to 4"/.test(f))).toBe(true);
+    const fall = c.risers.find((r) => !r.outDir)!;
+    expect(fall.net).toBeLessThan(10 - fall.rc - 0.5);
   });
 });

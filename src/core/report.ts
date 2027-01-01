@@ -2,7 +2,7 @@ import { calc, key, type Calc , heading } from './calc';
 import { TY, make, type Fitting } from './fittings';
 import { inch, whole } from './format';
 import { heatBtuh, parseSize } from './sizing';
-import { binName, itemName, toFace, WEIGHT_PER_FT2, type Join, type Params, type Project, type Room } from './types';
+import { binName, dustBin, itemName, toFace, WEIGHT_PER_FT2, type Join, type Params, type Project, type Room } from './types';
 
 export interface JobFitting { type: string; label: string; qty: number; par: Params; join?: Join; note?: string; b?: Fitting; err?: string; extra?: string }
 
@@ -79,7 +79,7 @@ export function materialLines(p: Project, c: Calc): MatLine[] {
       String(q.qty), q.b ? wt((q.b.area / 144) * q.qty) : '',
     ], { label: q.label, ...(q.extra && { extra: q.extra }) })),
     ...Object.entries(c.counts).sort().map(([t, n]) => line([t, String(n), ''])),
-    ...p.items.filter((i) => i.type === 'unit' && i.binD && i.binH).map((i) => line([`${binName(i)}, ${inch(i.binD!)} across × ${inch(i.binH!)} tall${i.name ? ', for ' + i.name : ''}`, '1', ''])),
+    ...p.items.filter((i) => s.system === 'dust' && i.type === 'unit' && i.binD && i.binH).map((i) => line([`${binName(i)}, ${inch(i.binD!)} across × ${inch(i.binH!)} tall${i.name ? ', for ' + i.name : ''}`, '1', ''])),
     ...(['out', 'unit', 'fan'] as const).map((t) => line([itemName(s, t), String(p.items.filter((i) => i.type === t).length), ''])).filter((x) => x.row[1] !== '0'),
   ];
   if (tot) {
@@ -233,6 +233,10 @@ export function summarize(p: Project, c: Calc): Summary {
     const L = Math.hypot(e.end.x - e.from.x, e.end.y - e.from.y) || 1;
     return toFace(u, { x: (e.end.x - e.from.x) / L, y: (e.end.y - e.from.y) / L }) > e.len + 0.01;
   });
+  for (const u of units) {
+    const b = dustBin(u, u.z ?? c.E.find((e) => e.from.x === u.x && e.from.y === u.y)?.z ?? s.ductElevation, p);
+    if (b && !b.clear) say('The dust bin has no room: not under the collector, and no free side inside the building. Move or raise the collector.', items([u]));
+  }
   if (inside.length) say(`A joint, bend or ${dust ? 'machine' : 'outlet'} sits inside the ${dust ? 'collector' : 'unit'} box. Move it outside, or make the box smaller.`, ducts(inside));
   const short = c.risers.filter((v) => v.tight);
   if (short.length) say(`${short.length} height change${many(short.length, ' is', 's are')} too small for the elbows. Make the difference bigger, or remove it.`, ducts(short));
