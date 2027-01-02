@@ -19,7 +19,7 @@ export const unitLabel = (label: string): string => (inches ? label.replace(/, f
 export function feet(v: number): string {
   if (inches) return inch(v * 12);
   const total = Math.round(Math.abs(v) * 12 * 16) / 16, f = Math.floor(total / 12), i = total - f * 12;
-  return (v < 0 ? '-' : '') + f + "'" + (i ? ' ' + inch(i) : '');
+  return (v < 0 && total ? '-' : '') + f + "'" + (i ? ' ' + inch(i) : '');
 }
 
 /** Reads typed lengths, in feet: 12, 12.5, 12' 6, 12'6" or 6". When lengths are in inches, a bare number is inches: 150. */

@@ -11,7 +11,7 @@ import { BottomStrip, TopStrip, Zoom } from './Overlay';
 import { snapOptions } from './Settings';
 import { SnapToggle } from './SnapToggle';
 import { OpeningPick } from './OpeningPick';
-import { DrawSide, drawHeight, sideNames } from './DrawSide';
+import { DrawHeight, DrawSide, drawHeight, sideNames } from './DrawSide';
 import { useSize } from './useSize';
 
 /** `fitted` means the whole building is being shown, so it refits when the window or a panel changes size */
@@ -62,7 +62,7 @@ const pth = (p: XY[]) => 'M' + p.map((q) => q.x.toFixed(3) + ' ' + q.y.toFixed(3
 
 export function Plan() {
   const project = useStore((s) => s.project)!;
-  const { sel, tool, focus, showJoins } = useStore();
+  const { sel, tool, focus, showJoins, placeFit } = useStore();
   const [box, size] = useSize<HTMLDivElement>();
   const svg = useRef<SVGSVGElement>(null);
   const [view, setView] = useState<View | null>(() => (looking.plan[project.id] as View | undefined) ?? null);
@@ -76,7 +76,6 @@ export function Plan() {
   const drag = useRef<Drag | null>(null);
   const pointers = useRef(new Map<number, { x: number; y: number }>());
   const c = useMemo(() => calcOf(project), [project]);
-  const drawZ = useStore((st) => st.drawZ);
   const s = project.settings;
 
   /* leaves room for the hint above and the buttons below */
@@ -367,7 +366,7 @@ export function Plan() {
           </g>
         )}
       </svg>
-      <TopStrip hint={empty && tool === 'select' ? (s.system === 'dust' ? 'To start, choose Collector and tap where it goes. Then choose Duct and drag from it toward the machines.' : 'To start, choose Makeup unit and tap where it goes. Then choose Duct and drag from the unit.') : (tool === 'connect' && said) || (s.system === 'dust' && DUST_HINT[tool]) || HINT[tool]} />
+      <TopStrip hint={empty && tool === 'select' ? (s.system === 'dust' ? 'To start, choose Collector and tap where it goes. Then choose Duct and drag from it toward the machines.' : 'To start, choose Makeup unit and tap where it goes. Then choose Duct and drag from the unit.') : (tool === 'connect' && said) || (tool === 'fit' && (said || (placeFit && 'Tap the plan where the fitting goes.'))) || (s.system === 'dust' && DUST_HINT[tool]) || HINT[tool]} />
       <BottomStrip>
         {draw?.kind === 'scale' && draw.done && (
           <form className="exact" onSubmit={(e) => { e.preventDefault(); applyScale(); }}>
@@ -376,6 +375,7 @@ export function Plan() {
               <input id="exact" autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} inputMode="decimal" autoComplete="off" />
             </label>
             <button type="submit">Apply</button>
+            {typed && <output className="reads">{reads('scale', typed)}</output>}
             <button type="button" onClick={cancelDraw}>Cancel</button>
           </form>
         )}
@@ -393,9 +393,7 @@ export function Plan() {
         {tool === 'duct' && (
           <>
             <DrawSide />
-            <label className="snap">{unitLabel('Height, ft')}
-              <input aria-label={unitLabel('Height, ft')} size={4} inputMode="decimal" placeholder="auto" value={drawZ} onChange={(e) => useStore.setState({ drawZ: e.target.value })} />
-            </label>
+            <DrawHeight placeholder="auto" />
           </>
         )}
         {tool === 'opening' && <OpeningPick />}

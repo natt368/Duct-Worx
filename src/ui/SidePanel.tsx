@@ -8,7 +8,7 @@ import { parseSize } from '../core/sizing';
 import { BINS, dustBin, FACES, FACE_NAME, ITEM_NAME, MACHINES, OPENINGS, itemName, openingRise, ROOM_USES, type Duct, type ExtraFitting, type Item, type Opening, type Project, type Room } from '../core/types';
 import { TY } from '../core/fittings';
 import { useStore, type Selection } from '../state/store';
-import { Field } from './Field';
+import { Field, feetInches } from './Field';
 import { Icon } from './Icon';
 import { JobSettings, SHAPES } from './Settings';
 
@@ -127,7 +127,7 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
         })()}
         {o.type !== 'damper' && num<Item>('items', o, 'cfm', dust && o.type === 'unit' ? 'Rated airflow, CFM' : o.type === 'fan' && c.N[o.x + ',' + o.y]?.fan ? 'Airflow, CFM (the grilles on its duct should add up to this)' : 'Airflow, CFM')}
         {o.type === 'out' && (
-          <label className="field">Air leaves
+          <label className="field">{dust ? 'Port faces' : 'Air leaves'}
             <select value={o.face ?? 'end'} onChange={(e) => commit(patch<Item>('items', o.id, { face: e.target.value === 'end' ? undefined : (e.target.value as Item['face']) }))}>
               {FACES.map((f) => <option key={f} value={f}>{FACE_NAME[f]}</option>)}
             </select>
@@ -189,7 +189,7 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
               <button onClick={() => useStore.setState({ tool: 'duct', sel: null, drawSecond: false })}>Draw duct from the fan to the grilles</button>
               <button onClick={() => useStore.setState({ tool: 'duct', sel: null, drawSecond: true })}>Draw duct from the fan's outlet</button>
             </p>
-            <p className="mut">Put outlets at the far ends for the grilles it pulls from. End its outlet duct at a wall, or at a louver (Door, window, louver tool), to blow the air outside.</p>
+            <p className="mut">{dust ? 'With the Machine tool, put one at each far end for the grilles it pulls from.' : 'Put outlets at the far ends for the grilles it pulls from.'} End its outlet duct at a wall, or at a louver (Door, window, louver tool), to blow the air outside.</p>
           </>
         )}
         {o.type !== 'out' && !dust && (
@@ -361,7 +361,7 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
         {o.z2 !== undefined && (() => { const rise = o.z2 - (o.z ?? project.settings.ductElevation), run = Math.hypot(o.x2 - o.x1, o.y2 - o.y1); return <p className="mut">{rise ? `${rise < 0 ? 'Down' : 'Up'} ${Math.abs(Math.round((Math.atan2(rise, run) * 180) / Math.PI))}° over its length. An elbow goes where the slope starts or stops on a straight run.` : 'Level.'}</p>; })()}
         <label className="check"><input type="checkbox" checked={!!o.flex} onChange={(e) => commit(patch<Duct>('ducts', o.id, { flex: e.target.checked || undefined }))} /> Flex hose</label>
         {o.flex && <p className="mut">Listed as hose by the foot with a clamp at each end, no elbows where it bends. It loses about {project.settings.system === 'dust' ? 'three' : 'two'} times as much as smooth pipe: keep it short.</p>}
-        <Field label="Length (moves the free end)" value={feet(Math.hypot(o.x2 - o.x1, o.y2 - o.y1))}
+        <Field label={o.z2 !== undefined ? 'Length on the plan, not along the slope (moves the free end)' : 'Length (moves the free end)'} value={feet(Math.hypot(o.x2 - o.x1, o.y2 - o.y1))} reads={(v) => { const n = parseFeet(v); return n ? '= ' + feetInches(n) : ''; }}
           check={(v) => { const n = parseFeet(v); if (n === null || n < 0.5) return inInches() ? 'Type like 150 or 150 1/2' : "Type like 12.5 or 12' 6"; const r = setLength(project, o.id, n); return typeof r === 'string' ? r : null; }}
           onCommit={(v) => { const r = setLength(project, o.id, parseFeet(v)!); if (typeof r !== 'string') commit(r); }} />
         <p className="mut">Or, in 2D, drag an end circle.</p>

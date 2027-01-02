@@ -33,8 +33,12 @@ export function Tip() {
       if (t) setTip({ text: t, ...(at.closest('.tools') ? place(r.right + 8, r.top + 8) : place(r.left, r.bottom + 6)) });
     };
     const hide = () => { clearTimeout(timer); el = null; setTip(null); };
+    /* the pointer left the window: nothing else would clear the box */
+    const out = (e: PointerEvent) => { if (!e.relatedTarget) hide(); };
     addEventListener('pointerover', over);
     addEventListener('pointermove', move);
+    addEventListener('pointerout', out);
+    addEventListener('blur', hide);
     addEventListener('focusin', focus);
     addEventListener('focusout', hide);
     addEventListener('pointerdown', hide);
@@ -42,7 +46,7 @@ export function Tip() {
     addEventListener('scroll', hide, true);
     return () => {
       clearTimeout(timer);
-      removeEventListener('pointerover', over); removeEventListener('pointermove', move); removeEventListener('focusin', focus);
+      removeEventListener('pointerover', over); removeEventListener('pointermove', move); removeEventListener('pointerout', out); removeEventListener('blur', hide); removeEventListener('focusin', focus);
       removeEventListener('focusout', hide); removeEventListener('pointerdown', hide); removeEventListener('keydown', hide); removeEventListener('scroll', hide, true);
     };
   }, []);

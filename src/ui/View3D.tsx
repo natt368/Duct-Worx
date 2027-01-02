@@ -10,7 +10,7 @@ import { addDucts, addOpening, connect, inBuilding, move, quant, newRun, placeIt
 import { inInches, unitLabel, feet, whole } from '../core/format';
 import { SnapToggle } from './SnapToggle';
 import { OpeningPick } from './OpeningPick';
-import { DrawSide, drawHeight, sideNames } from './DrawSide';
+import { DrawHeight, DrawSide, drawHeight, sideNames } from './DrawSide';
 import { solids, type Part } from '../core/solid';
 import { dustBin, housing, newId, openingRise, type Item, type Project } from '../core/types';
 import { looking, useStore, type Selection } from '../state/store';
@@ -347,7 +347,7 @@ export default function View3D({ onLost }: { onLost: () => void }) {
     });
     for (const i of project.items) {
       const own = mine('item', i.id);
-      if (i.type !== 'out' || own) out.push({ key: i.id, text: `${i.name ? i.name + ' ' : ''}${whole(i.cfm)} CFM`, at: v3(i.x, i.y, heightOf(i) + (i.type === 'unit' ? 2.2 : 0.8)), rank: 200 + own });
+      if (i.type !== 'out' || own) out.push({ key: i.id, text: i.type === 'damper' ? i.name || 'Fire damper' : `${i.name ? i.name + ' ' : ''}${whole(i.cfm)} CFM`, at: v3(i.x, i.y, heightOf(i) + (i.type === 'unit' ? 2.2 : 0.8)), rank: 200 + own });
     }
     if (show.rooms) for (const r of project.rooms) if (r.name) out.push({ key: r.id, text: r.name, at: v3(r.x + r.w / 2, r.y + r.h / 2, 0.2), rank: 100 + mine('room', r.id) });
     return out.sort((a, b) => b.rank - a.rank);
@@ -567,9 +567,7 @@ export default function View3D({ onLost }: { onLost: () => void }) {
           </label>
         )}
         {(tool === 'duct' || tool === 'unit' || tool === 'out' || tool === 'fan') && surface === 'height' && (
-          <label className="snap">{unitLabel('Height, ft')}
-            <input aria-label={unitLabel('Height, ft')} size={4} inputMode="decimal" placeholder={tool === 'duct' ? String(inInches() ? Math.round(s.ductElevation * 12 * 100) / 100 : s.ductElevation) : 'auto'} value={drawZ} onChange={(e) => useStore.setState({ drawZ: e.target.value })} />
-          </label>
+          <DrawHeight placeholder={tool === 'duct' ? String(inInches() ? Math.round(s.ductElevation * 12 * 100) / 100 : s.ductElevation) : 'auto'} />
         )}
         <div className="group" role="group" aria-label="View from">
           {(['corner', 'top', 'front', 'side'] as const).map((p) => <button key={p} aria-pressed={view.preset === p} onClick={() => turnTo(p)}>{p[0].toUpperCase() + p.slice(1)}</button>)}

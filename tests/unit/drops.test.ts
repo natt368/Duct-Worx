@@ -52,7 +52,11 @@ describe('a drop off a main that carries on', () => {
       /* the main is not cut short by the collar: only the unit's side and the reducer after the drop come off */
       const b = c.E.find((x) => x.duct === 'b')!;
       expect(e.net).toBeCloseTo(20 - 2.5, 6);
-      expect(b.net).toBeCloseTo(20 - b.tr.reduce((a, t) => a + t.L, 0), 6);
+      /* the reducer after the drop starts past the collar's hole; the main under the hole is listed as the bigger size */
+      const under = c.extra.filter((x) => x.duct === 'a').reduce((a, x) => a + x.len, 0);
+      expect(b.tr[0].at).toBeCloseTo(fall.s.w / 24 + 0.25, 6);
+      expect(under).toBeCloseTo(b.tr[0].at, 6);
+      expect(b.net + under).toBeCloseTo(20 - b.tr.reduce((a, t) => a + t.L, 0), 6);
       expect(materials(p, c).some((r) => r[0].startsWith('Bottom collar on the main'))).toBe(true);
       expect(openEnds(p)).toEqual([]);
     }

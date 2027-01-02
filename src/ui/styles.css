@@ -31,6 +31,8 @@ input:focus-visible, select:focus-visible { outline-width: 2px; outline-offset: 
 .field > input, .field > select { display: block; color: var(--ink); font-size: 15px; margin-top: 4px; }
 .mut { color: var(--mut); font-size: 13px; }
 .bad { color: var(--fan); font-weight: 600; display: block; }
+.field > .reads { display: block; font-size: 13px; }
+.snap > .reads { white-space: nowrap; align-self: center; font-size: 13px; font-weight: 600; }
 .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 10px; align-items: end; }
 .three { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 10px; align-items: end; }
 .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
