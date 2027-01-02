@@ -170,7 +170,9 @@ export function summarize(p: Project, c: Calc): Summary {
       const need = c.N[key(u)]?.sum ?? 0;
       if (need > u.cfm) say(`The machines running at once need ${whole(need)} CFM, ${whole(need - u.cfm)} more than the collector is rated for.`, items([u]));
     }
-    const onRun = live.filter((o) => (c.N[key(o)]?.kids.length ?? 0) > 0);
+    /* a machine below the main gets its own Y or collar on the drop */
+    const dropped = new Set(c.risers.filter((v) => v.wye || v.collar).map((v) => key(v)));
+    const onRun = live.filter((o) => (c.N[key(o)]?.kids.length ?? 0) > 0 && !dropped.has(key(o)));
     if (onRun.length) say(`${onRun.length} machine${many(onRun.length, ' sits', 's sit')} on the run itself, so no Y or branch is counted for ${many(onRun.length, 'it', 'them')}. Move ${many(onRun.length, 'it', 'them')} off to the side and draw a branch.`, items(onRun));
     const least = (e: Calc['E'][number]) => (e.flows.length > 1 ? s.minMain ?? 3500 : s.minBranch ?? 4000);
     const carry = c.E.filter((e) => !e.second && e.used && e.q);
