@@ -788,7 +788,10 @@ test('length boxes take 150 1/2 and 12\' 6, say back what they read, and save fe
   await panel.getByLabel(/^Length, in/).press('Enter');
   await page.getByRole('button', { name: 'Settings' }).click();
   await type(/^Wall height, in/, '20');
-  await panel.getByLabel('Lengths', { exact: false }).first().selectOption('ft');
+  await panel.getByRole('combobox', { name: 'Lengths' }).selectOption('ft');
+  /* wait until the boxes have switched to feet before typing */
+  await expect(panel.getByLabel(/^Duct height to centre, ft/).first()).toBeVisible();
+  await expect(panel.getByLabel(/^Wall height, ft/)).toHaveValue('16');
   await type(/^Duct height to centre, ft/, "12' 6", `= 12' 6"`);
   await tool(page, 'Duct');
   await page.getByLabel('Height, ft', { exact: true }).fill('13');
