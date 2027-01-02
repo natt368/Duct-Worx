@@ -1,6 +1,6 @@
 /* Airflow, ported from prototype.html: split ducts at every joint, walk out from the unit, add up the outlets. */
 import { coneLength, std } from './fittings';
-import { LOSS, dustSize, friction, parseSize, sizeFor, velocityPressure, type Size } from './sizing';
+import { LOSS, dustSize, friction, parseSize, round as roundSize, sizeFor, velocityPressure, type Size } from './sizing';
 import { toFace, type Duct, type Heading, type Item, type Params, type Project } from './types';
 
 export interface XY { x: number; y: number }
@@ -34,6 +34,13 @@ export interface Riser {
   inDir: XY; outDir?: XY; rc: number; net: number; tight: boolean;
   /** for one at a unit: the unit's middle, and how far out from it the riser stands */
   node?: XY; off?: number;
+  /** a drop off a main that carries on, straight out of the bottom (or top) of the main: the collar from z, len ft long */
+  collar?: { f: string; z: number; len: number };
+  /**
+   * a dust drop off a main that carries on: a Y leaves the main at `from` leaning `a`° down (along `u`) for `end` ft,
+   * then an elbow of `turn` ft each way turns it straight down over the machine
+   */
+  wye?: { f: string; elbow?: string; from: XY; u: XY; a: number; end: number; turn: number };
 }
 /** A level elbow, for drawing in 3D. */
 export interface Bend { n: XY; inDir: XY; outDir: XY; r: number; s: Size; z: number; f: string; duct: string }
@@ -360,23 +367,73 @@ function one(p: Project, second: boolean): Calc {
     const turn = par.inn && bend(par.inn, e) > STRAIGHT && !differs(par.inn.z, e.z), u = dir(e);
     e.kt = turn ? (par.kids.length > 1 ? LOSS.branch : LOSS.elbow) : 0;
     n.dp = par.dp + e.loss + (e.len * friction(e.q, e.s.de)) / 100 + e.kt * velocityPressure(e.v);
-    let drop = 0, fall: Riser | undefined;
+    let drop = 0, fall: Riser | undefined, placed = false;
     const dz = n.out ? itemZ[key(n)] : undefined;
     if (dz !== undefined && differs(dz, e.z)) {
       const own = !k.length ? e.s : dust ? dustFor(n.own, [n.own]) : sizeFor(n.own, set);
-      const r = vertical(n, e.z, dz, own, n.own, e.duct, u, undefined);
-      drop = lossIn(r, n.own);
-      if (!k.length) fall = r;
-      if (k.length) {
-        add(`Take-off for a drop, ${own.t} (lay out on site)`);
-        /* down to the machine's port or the register: the change of size goes at the bottom */
-        const o = open[key(n)], t = o && trans(own, o);
-        if (t) r.net = Math.max(0, r.net - t.par.L / 12);
+      /* the main carries on level and straight past the drop: the drop leaves the bottom of it with no elbow */
+      const level = (c: Edge) => !differs(c.z, e.z) && bend(e, c) <= (k.length === 1 ? STRAIGHT : 15);
+      const on = k.find(level), h = Math.abs(dz - e.z), sgn = Math.sign(dz - e.z) || -1;
+      /* down to the machine's port or the register: the change of size goes at the bottom */
+      const o = open[key(n)], t = k.length ? o && trans(own, o) : undefined, red = t ? t.par.L / 12 : 0;
+      if (on && dust && set.branch === 'wye' && k.length === 1 && e.s.r && own.r) {
+        /* dust: a Y with its branch leaning down at 45°, a 45° elbow straight down, the pipe, then the gate */
+        const sz = (x: number) => x + '"';
+        const q = put('wye', { A: e.s.w, B: e.s.w, d: own.w, a: 45 }, `Y branch, ${sz(own.w)} branch on ${e.s.t}`, true);
+        const { A, d, a, L, M } = q.par, ang = (a * Math.PI) / 180, turnBy = 90 - Math.round(a);
+        const elbow = turnBy > STRAIGHT ? put('relb', { D: d, a: turnBy }, `${turnBy}° round elbow, ${sz(d)}`) : null;
+        const turn = elbow ? (elbow.par.R / 12) * Math.tan((turnBy * Math.PI) / 360) : 0;
+        const end = A / 24 / Math.sin(ang) + L / 12, leg = end + turn, back = leg * Math.cos(ang);
+        /* the Y body on the main, measured from the drop along the main */
+        const centre = -back + A / 24 / Math.tan(ang), b0 = centre - M / 24, b1 = centre + M / 24;
+        const before = Math.max(0, -b0), m = Math.max(0, b1);
+        /* main between the body and the drop is real duct that no section holds */
+        if (b1 < 0) extra.push({ s: e.s, len: -b1, duct: e.duct });
+        if (b0 > 0) extra.push({ s: e.s, len: b0, duct: e.duct });
+        e.t1 = before;
+        if (before) stubs.push({ n: { x: n.x, y: n.y }, u: { x: -u.x, y: -u.y }, len: before, s: e.s, z: e.z, duct: e.duct, cap: false, next: e });
+        if (m) stubs.push({ n: { x: n.x, y: n.y }, u, len: m, s: e.s, z: e.z, duct: e.duct, cap: false, next: on });
+        start(on, e.s, m);
+        const from = { x: n.x - u.x * back, y: n.y - u.y * back }, used = leg * Math.sin(ang) + turn + red, size = d === own.w ? own : roundSize(d);
+        const r: Riser = {
+          x: n.x, y: n.y, z0: e.z, z1: dz, s: size, duct: e.duct, label: elbow?.label ?? q.label, inDir: u, rc: turn,
+          net: Math.max(0, h - used), tight: h < used - 0.01, wye: { f: q.label, elbow: elbow?.label, from, u, a, end, turn },
+        };
+        risers.push(r);
+        drop = (friction(n.own, size.de) * h) / 100 + (LOSS.branch + (elbow ? LOSS.elbow : 0)) * velocityPressure(n.own / size.area);
+        shapes.push({ f: q.label, p: quad(n, u, -before, m, e.s.w, e.s.w) });
+        shapes.push({ f: q.label, p: quad(from, u, 0, end * Math.cos(ang), d, d) });
+        if (elbow) shapes.push({ f: elbow.label, p: quad(from, u, end * Math.cos(ang), back, d, d) });
+        placed = true;
+      } else if (on) {
+        /* makeup air (or a dust main with plain taps): a collar in the bottom of the main, then the pipe straight down */
+        const wall = (e.s.r ? e.s.w : e.s.h!) / 24, name = `${sgn < 0 ? 'Bottom' : 'Top'} collar on the main, ${own.t} on ${e.s.t}`;
+        const q = e.s.r && own.r ? put('tap', { D: e.s.w, d: own.w, a: 90 }, name)
+          : !e.s.r && own.r ? put('pipe', { D: own.w, L: 6 }, name)
+            : e.s.r ? put('tapx', { D: e.s.w, W: own.w, H: own.h! }, name)
+              : put('shoe', { W: own.w, H: own.h! }, name);
+        const len = q.par.L / 12, used = wall + len + red;
+        const r: Riser = {
+          x: n.x, y: n.y, z0: e.z, z1: dz, s: own, duct: e.duct, label: q.label, inDir: u, rc: 0,
+          net: Math.max(0, h - used), tight: h < used - 0.01, collar: { f: q.label, z: e.z + sgn * wall, len },
+        };
+        risers.push(r);
+        drop = (friction(n.own, own.de) * h) / 100 + LOSS.branch * velocityPressure(n.own / own.area);
+        shapes.push({ f: q.label, p: quad(n, u, -own.w / 24, own.w / 24, own.h ?? own.w, own.h ?? own.w) });
+      } else {
+        const r = vertical(n, e.z, dz, own, n.own, e.duct, u, undefined);
+        drop = lossIn(r, n.own);
+        if (!k.length) { fall = r; climbs.push({ e, rc: r.rc }); }
+        else {
+          /* the main turns or steps at the drop: no standard piece for that */
+          add(`Take-off for a drop, ${own.t} (lay out on site)`);
+          if (t) r.net = Math.max(0, r.net - red);
+        }
       }
-      else climbs.push({ e, rc: r.rc });
     }
     if (n.out && !n.loose) { worst = Math.max(worst, n.dp + drop); drops.push({ n, drop }); }
-    if (n.out && !n.loose && !dust && k.some((c) => bend(e, c) <= 15 && !differs(c.z, e.z)) && dz === undefined) add(`Outlet opening in the side of the duct, ${(open[key(n)] ?? sizeFor(n.own, set)).t} (cut on site)`);
+    if (placed) continue;
+    if (n.out && !n.loose && !dust && k.some((c) => bend(e, c) <= 15 && !differs(c.z, e.z)) && !(dz !== undefined && differs(dz, e.z))) add(`Outlet opening in the side of the duct, ${(open[key(n)] ?? sizeFor(n.own, set)).t} (cut on site)`);
     /* ducts leaving at another height climb or fall here */
     for (const c of k)
       if (differs(c.z, e.z)) {
@@ -540,6 +597,8 @@ function one(p: Project, second: boolean): Calc {
   /* a drop or riser seen from above: its elbow covers the run from where the duct stops to past the turn */
   for (const r of risers)
     for (const e of E) {
+      /* a collar or a Y has its own outline */
+      if (r.collar || r.wye) break;
       const at = r.node ?? r, into = !r.node && e.end.x === at.x && e.end.y === at.y && e.z === r.z0;
       if (!into && !(r.outDir && e.from.x === at.x && e.from.y === at.y && e.z === r.z1)) continue;
       const d = dir(e), side = into ? r.inDir : r.outDir!;

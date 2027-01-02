@@ -83,6 +83,20 @@ describe('glitch fixes', () => {
     const t = setLength(r, 'x', 15) as Project;
     expect(t.ducts[0]).toMatchObject({ x1: 20, y1: 10, x2: 5, y2: 10 });
     expect(setLength(r, 'x', 900)).toMatch(/600 ft/);
+    /* a branch whose end sits on the side of the main: that end is joined, so the far end moves */
+    const b = job([30]);
+    b.ducts.push({ id: 'br', x1: 20, y1: 10, x2: 20, y2: 20 });
+    b.items.push({ id: 'o2', type: 'out', x: 20, y: 20, cfm: 100, name: '' });
+    expect(setLength(b, 'br', 5)).toMatch(/Both ends are joined/);
+    delete b.items[2];
+    b.items = b.items.filter(Boolean);
+    expect((setLength(b, 'br', 5) as Project).ducts.find((d) => d.id === 'br')).toMatchObject({ x1: 20, y1: 10, x2: 20, y2: 15 });
+    /* shortening a duct past a branch on it would leave the branch hanging */
+    const m = job([30]);
+    m.items = m.items.filter((i) => i.type !== 'out');
+    m.ducts.push({ id: 'br', x1: 25, y1: 10, x2: 25, y2: 20 });
+    expect(setLength(m, 'd0', 10)).toMatch(/joins this duct past/);
+    expect(setLength(m, 'd0', 25)).not.toBeTypeOf('string');
   });
   it('reads back every length it shows', () => {
     for (const v of [14.140625, 10.5 + 1 / 24, 0.5, 7, 3.0052083]) expect(parseFeet(feet(v))).toBeCloseTo(Math.round(v * 192) / 192, 6);

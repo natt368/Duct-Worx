@@ -374,14 +374,18 @@ export function setLength(from: Project, ductId: string, len: number): Project |
   const d = from.ducts.find((x) => x.id === ductId);
   if (!d) return 'That duct is gone.';
   if (!(len >= 0.5 && len <= 600)) return 'Type a length from 6" to 600 ft.';
+  /* an end sitting on the side of another duct is joined to it too */
   const joined = (q: XY) => from.items.some((i) => i.type !== 'fan' && key(i) === key(q))
-    || from.ducts.some((o) => o.id !== ductId && [ductEnds(o)[0], ductEnds(o)[1]].some((e) => key(e) === key(q)));
+    || from.ducts.some((o) => o.id !== ductId && (ductEnds(o).some((e) => key(e) === key(q)) || onDuct(q, o)));
   const [a, b] = ductEnds(d), free = !joined(b) ? 2 : !joined(a) ? 1 : 0;
   if (!free) return 'Both ends are joined to something. Drag an end in 2D, or move what it joins.';
   const p = structuredClone(from), e = p.ducts.find((x) => x.id === ductId)!;
   const still = free === 2 ? a : b, u = heading(still, free === 2 ? b : a);
   const x = quant(still.x + u.x * len), y = quant(still.y + u.y * len);
   if (free === 2) { e.x2 = x; e.y2 = y; } else { e.x1 = x; e.y1 = y; }
+  /* shortening must not leave a branch, outlet or machine that was on this duct hanging in the air */
+  const on = [...from.items.filter((i) => i.type !== 'fan'), ...from.ducts.filter((o) => o.id !== ductId).flatMap(ductEnds)];
+  if (on.some((q) => onDuct(q, d) && !onDuct(q, e))) return 'Something joins this duct past that length. Move it or delete it first, or type a longer length.';
   return p;
 }
 

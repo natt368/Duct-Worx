@@ -11,6 +11,7 @@ const vary: [string, (p: Project) => void][] = [
   ['drops too short for their elbows', (p) => { p.items.forEach((i) => { if (i.type === 'out') i.z = 12.8; }); }],
   ['a low unit', (p) => { p.items[0].z = 8; }],
   ['no drops', (p) => { p.items.forEach((i) => delete i.z); }],
+  ['a drop off the main as it carries on', (p) => { p.items.push({ id: 'mid', type: 'out', x: 30, y: 16, cfm: 300, name: '', z: 9 }); }],
   ['dead ends with caps', (p) => { p.items = p.items.filter((i) => i.y !== 25); }],
 ];
 

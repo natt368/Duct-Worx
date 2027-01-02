@@ -130,6 +130,30 @@ export function solids(p: Project, c: Calc): Part[] {
     put('fitting', b.f, 'fit', st);
   }
   for (const v of c.risers) {
+    const across = cross(flatDir(v.inDir), UP), sgn = Math.sign(v.z1 - v.z0) || -1, down: V3 = [0, 0, sgn];
+    if (v.collar) {
+      /* straight out of the bottom of the main: the collar, then the pipe to the outlet */
+      const top: V3 = [v.x, v.y, v.collar.z], low: V3 = [v.x, v.y, v.collar.z + sgn * v.collar.len];
+      const st = (p: V3): Station => ({ p, right: flatDir(v.inDir), up: across, s: v.s });
+      put('fitting', v.collar.f, 'fit', [st(top), st(low)]);
+      if (Math.abs(v.z1 - low[2]) > 0.01 && Math.sign(v.z1 - low[2]) === sgn) put('duct', v.duct, 'duct', [st(low), st([v.x, v.y, v.z1])]);
+      continue;
+    }
+    if (v.wye) {
+      /* the Y's branch leans down off the main, an elbow turns it straight down, and the pipe runs to the machine */
+      const y = v.wye, ang = (y.a * Math.PI) / 180;
+      const lean: V3 = [y.u.x * Math.cos(ang), y.u.y * Math.cos(ang), sgn * Math.sin(ang)];
+      const st = (p: V3, h: V3): Station => ({ p, right: across, up: cross(across, h), s: v.s });
+      const p0: V3 = [y.from.x, y.from.y, v.z0], mouth = add(p0, lean, y.end), corner = add(mouth, lean, y.turn), bend = add(corner, down, y.turn);
+      put('fitting', y.f, 'fit', [st(p0, lean), st(mouth, lean)]);
+      if (y.elbow && y.turn) put('fitting', y.elbow, 'fit', Array.from({ length: 7 }, (_, i) => {
+        const t = i / 6, mix = (k: number) => (1 - t) ** 2 * mouth[k] + 2 * t * (1 - t) * corner[k] + t * t * bend[k];
+        const h: V3 = [lean[0] * (1 - t) + down[0] * t, lean[1] * (1 - t) + down[1] * t, lean[2] * (1 - t) + down[2] * t], l = Math.hypot(...h);
+        return st([mix(0), mix(1), mix(2)], [h[0] / l, h[1] / l, h[2] / l]);
+      }));
+      if (Math.sign(v.z1 - bend[2]) === sgn && Math.abs(v.z1 - bend[2]) > 0.01) put('duct', v.duct, 'duct', [st(bend, down), st([v.x, v.y, v.z1], down)]);
+      continue;
+    }
     const h = v.z1 - v.z0, up: V3 = [0, 0, Math.sign(h)], rc = Math.min(v.rc, Math.abs(h) / (v.outDir ? 2 : 1));
     const inT = flatDir(v.inDir), inAcross = cross(inT, UP);
     const low = arc([v.x - v.inDir.x * rc, v.y - v.inDir.y * rc, v.z0], inT, up, rc, inAcross, v.s);
