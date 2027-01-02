@@ -464,9 +464,11 @@ export function remove(p: Project, ref: Ref): Project {
 }
 
 export function splitAir(p: Project): Project {
-  const u = p.items.filter((i) => i.type === 'unit').reduce((a, i) => a + i.cfm, 0), l = p.items.filter((i) => i.type === 'out');
+  /* grilles on an exhaust fan's duct are the fan's, not the unit's: they keep their own air */
+  const N = calc(p).N, supply = (i: Project['items'][number]) => i.type === 'out' && !N[key(i)]?.fan;
+  const u = p.items.filter((i) => i.type === 'unit').reduce((a, i) => a + i.cfm, 0), l = p.items.filter(supply);
   if (!u || !l.length) return p;
   const b = Math.floor(u / l.length);
   let n = 0;
-  return { ...p, items: p.items.map((i) => (i.type === 'out' ? { ...i, cfm: b + (n++ < u - b * l.length ? 1 : 0) } : i)) };
+  return { ...p, items: p.items.map((i) => (supply(i) ? { ...i, cfm: b + (n++ < u - b * l.length ? 1 : 0) } : i)) };
 }

@@ -398,7 +398,7 @@ function one(p: Project, second: boolean, fanKeys: Set<string>): Calc {
         /* out of the top of the box: the pipe goes straight up, and one elbow turns it along the run */
         const c = k[0], u = dir(c), hb = housing(box), base = box.z !== undefined ? Math.max(0, box.z - hb.h / 2) : 0, lid = base + hb.h;
         const s0 = mouth ?? c.s;
-        add('Unit connection, ' + s0.t);
+        add(`${p.settings.system === 'dust' ? 'Collector' : 'Unit'} connection, ${s0.t}`);
         if (differs(lid, c.z)) {
           const r = vertical(n, c.z, lid, s0, c.q, c.duct, { x: -u.x, y: -u.y }, undefined);
           r.top = true;
@@ -413,7 +413,7 @@ function one(p: Project, second: boolean, fanKeys: Set<string>): Calc {
         const face = box ? toFace(box, dir(c)) : 2.5;
         if (k.length > 1) c.t0 = face;
         else if (mouth && mouth.t !== c.s.t) start(c, mouth, face);
-        else { c.t0 = face; add('Unit connection, ' + c.s.t); }
+        else { c.t0 = face; add(`${box ? (p.settings.system === 'dust' ? 'Collector' : 'Unit') : 'Fan'} connection, ${c.s.t}`); }
         const z = itemZ[key(n)];
         if (z !== undefined && differs(z, c.z)) {
           /* the opening's own size goes up or down; the change to the duct size comes after, on the level run */
@@ -450,7 +450,7 @@ function one(p: Project, second: boolean, fanKeys: Set<string>): Calc {
         continue;
       }
     }
-    let drop = 0, fall: Riser | undefined, placed = false;
+    let drop = 0, fall: Riser | undefined, placed = false, collarM = 0;
     const dz = n.out ? itemZ[key(n)] : undefined;
     if (dz !== undefined && differs(dz, e.z1)) {
       const own = !k.length ? e.s : dust && !n.fan ? dustFor(n.own, [n.own]) : sizeFor(n.own, set);
@@ -496,6 +496,8 @@ function one(p: Project, second: boolean, fanKeys: Set<string>): Calc {
             : e.s.r ? put('tapx', { D: e.s.w, W: own.w, H: own.h! }, name)
               : put('shoe', { W: own.w, H: own.h! }, name);
         const len = q.par.L / 12, used = wall + len + red;
+        /* the hole for the collar is in the main: anything after it on the main starts past the hole */
+        collarM = own.w / 24 + 0.25;
         const r: Riser = {
           x: n.x, y: n.y, z0: e.z1, z1: dz, s: own, duct: e.duct, label: q.label, inDir: u, rc: 0,
           net: Math.max(0, h - used), tight: h < used - 0.01, collar: { f: q.label, z: e.z1 + sgn * wall, len },
@@ -532,7 +534,8 @@ function one(p: Project, second: boolean, fanKeys: Set<string>): Calc {
         /* one duct on: the riser stays the size coming in, and any change of size comes after its top elbow */
         const r = vertical(n, e.z1, c.z, k.length === 1 ? e.s : c.s, c.q, c.duct, u, dir(c));
         c.loss = lossIn(r, c.q);
-        climbs.push({ c, e: k.length === 1 ? e : undefined, rc: r.rc });
+        /* off a main that carries on, the bottom elbow is past the branch too, so both elbows reach along the new duct */
+        climbs.push({ c, e: k.length === 1 ? e : undefined, rc: k.length === 1 ? r.rc : 2 * r.rc });
       }
     if (!k.length) {
       const lv = !n.out && !n.loose ? p.openings.find((q) => q.kind === 'louver' && louverAt(n) !== undefined && Math.hypot(q.x - n.x, q.y - n.y) <= q.width / 2 + 0.5) : undefined;
@@ -608,7 +611,7 @@ function one(p: Project, second: boolean, fanKeys: Set<string>): Calc {
     const slope = (c: Edge) => Math.sin((Math.max(10, lateral(c)) * Math.PI) / 180);
     /* how far down the main the hole reaches: a leaning branch moves its hole along */
     const hole = (c: Edge) => Math.max(0, c.s.w / 24 / slope(c) + ((e.s.w / 24) * Math.cos((bend(e, c) * Math.PI) / 180)) / slope(c));
-    let m = tees.length ? Math.max(...tees.map(hole)) + 0.25 : 0, before = 0, redLen = 0;
+    let m = Math.max(tees.length ? Math.max(...tees.map(hole)) + 0.25 : 0, collarM), before = 0, redLen = 0;
     /* where the first Y body starts, past the joint */
     let first: number | undefined;
     let after: number | undefined;

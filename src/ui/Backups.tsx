@@ -30,7 +30,7 @@ export function Backups({ inProject = false }: { inProject?: boolean }) {
           let about: string;
           try {
             const p = readProject(await readBackup(dir, b.file));
-            about = `${p.settings.length} × ${p.settings.width} ft, ${p.ducts.length} duct runs, ${p.items.filter((i) => i.type === 'out').length} outlets`;
+            about = `${p.settings.length} × ${p.settings.width} ft, ${p.ducts.length} duct runs, ${p.items.filter((i) => i.type === 'out').length} ${p.settings.system === 'dust' ? 'machines' : 'outlets'}`;
           } catch { about = 'Damaged: cannot be opened'; }
           out.push({ ...b, about });
         }

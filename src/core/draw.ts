@@ -8,7 +8,8 @@ import { SHEET_WIDTH, type Layout } from './nest';
 import type { JobFitting, MatRow } from './report';
 import { DUST_SAFETY, SAFETY, TEST_PIECE } from './safety';
 import { solids } from './solid';
-import { dustBin, housing, itemName, type Project } from './types';
+import { dustBin, housing, itemName, openingRise, type Project } from './types';
+import { TY } from './fittings';
 import { joinSpots } from './report';
 
 export type Style = 'cut' | 'net' | 'bend' | 'dim' | 'face' | 'room' | 'solid';
@@ -142,7 +143,7 @@ export function planSheet(p: Project, c: Calc, date: string): Op[] {
     if (!q.at) return;
     const across = (q.par.D ?? q.par.W ?? q.par.A ?? 12) / 12, long = (q.par.L ?? q.par.H ?? q.par.D ?? 12) / 12;
     o.push({ p: box(q.at.x - long / 2, q.at.y - across / 2, long, across), z: 1, s: 'cut', f: 0.68 });
-    t(q.name || 'Fitting', q.at, 0, (-across * k) / 2 - 4, 6);
+    t(q.name || TY[q.type]?.n || 'Fitting', q.at, 0, (-across * k) / 2 - 4, 6);
   });
   c.louvers.forEach((l) => t(`louver, air ${l.flow}`, l.n, 0, -8, 6));
   p.items.forEach((i) => {
@@ -248,12 +249,44 @@ export function viewSheet(p: Project, c: Calc, date: string): Op[] {
     seen.add(e.duct + e.s.t);
     label(e.s.t, e.mid.x, e.mid.y, e.z + (e.s.h ?? e.s.w) / 24 + 1.2);
   }
+  /* a box as its outline: the bottom, the top and the four upright edges */
+  const box = (x: number, y: number, z: number, w: number, d: number, h: number, st: Style = 'cut') => {
+    o.push(line(floor(x, y, w, d, z), st, 1), line(floor(x, y, w, d, z + h), st, 1));
+    for (const [a, b] of [[x, y], [x + w, y], [x + w, y + d], [x, y + d]]) o.push(line([[a, b, z], [a, b, z + h]], st));
+  };
+  /* doors, windows and louvers on their wall; holes on the floor */
+  for (const w of p.openings) {
+    if (w.kind === 'floor') { const h = w.height ?? 2; o.push(line(floor(w.x - w.width / 2, w.y - h / 2, w.width, h), 'bend', 1)); continue; }
+    const r = openingRise(w), a = w.vertical ? [w.x, w.y - w.width / 2] : [w.x - w.width / 2, w.y], b = w.vertical ? [w.x, w.y + w.width / 2] : [w.x + w.width / 2, w.y];
+    o.push(line([[a[0], a[1], r.sill], [b[0], b[1], r.sill], [b[0], b[1], r.sill + r.height], [a[0], a[1], r.sill + r.height]], 'dim', 1));
+  }
+  /* each unit, collector, fan and damper at its real size and height, as in the 3D view */
+  const runZ = (i: { x: number; y: number }) => c.E.find((e) => (e.from.x === i.x && e.from.y === i.y) || (e.to?.x === i.x && e.to?.y === i.y))?.z;
   for (const i of p.items) {
     if (i.type === 'out') continue;
-    const z = i.z ?? (i.type === 'fan' ? H - 2 : s.ductElevation);
-    face([[i.x - 1, i.y - 1, z], [i.x + 1, i.y - 1, z], [i.x + 1, i.y + 1, z], [i.x - 1, i.y + 1, z]], 0.6);
-    o.push(faces[faces.length - 1].op);
+    const z = i.z ?? runZ(i) ?? (i.type === 'fan' ? H - 2 : s.ductElevation);
+    if (i.type === 'damper') { box(i.x - 0.3, i.y - 0.3, z - 0.3, 0.6, 0.6, 0.6); label(i.name || 'Fire damper', i.x, i.y, z + 1.2); continue; }
+    if (i.type === 'unit') {
+      const h = housing(i), base = i.top && i.z === undefined ? 0 : Math.max(0, z - h.h / 2);
+      box(i.x - h.w / 2, i.y - h.d / 2, base, h.w, h.d, h.h);
+      const bin = dustBin(i, z, p);
+      if (bin) {
+        const ring = (zz: number) => Array.from({ length: 16 }, (_, n): [number, number, number] => [bin.x + (bin.d / 2) * Math.cos((n * Math.PI) / 8), bin.y + (bin.d / 2) * Math.sin((n * Math.PI) / 8), zz]);
+        o.push(line(ring(0), 'cut', 1), line(ring(bin.h), 'cut', 1));
+        label('Dust bin', bin.x, bin.y, bin.h + 0.8);
+      }
+      label(`${i.name || itemName(s, i.type)} ${whole(i.cfm)} CFM`, i.x, i.y, base + h.h + 1);
+      continue;
+    }
+    box(i.x - 1.2, i.y - 1.2, z - 0.5, 2.4, 2.4, 1);
     label(`${i.name || itemName(s, i.type)} ${whole(i.cfm)} CFM`, i.x, i.y, z + 2);
+  }
+  /* fittings made in Fittings and put on the plan */
+  for (const q of p.extraFittings) {
+    if (!q.at) continue;
+    const across = (q.par.D ?? q.par.W ?? q.par.A ?? 12) / 12, z = q.at.z ?? s.ductElevation;
+    box(q.at.x - across / 2, q.at.y - across / 2, z - across / 2, across, across, across);
+    label(q.name || TY[q.type]?.n || 'Fitting', q.at.x, q.at.y, z + across / 2 + 1);
   }
   for (const r of p.rooms) if (r.name) label(r.name, r.x + r.w / 2, r.y + r.h / 2, 0.5);
   o.push({ t: p.name + ': 3D view', x: 28, y: 576, sz: 14 }, { t: date, x: 764, y: 576, sz: 9, a: 'end' }, safetyLine(), ...dustLine(p));

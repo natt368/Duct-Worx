@@ -767,3 +767,82 @@ test('material list: a fitting opens in the list; collector size changes the dra
   await page.getByRole('link', { name: 'Materials' }).click();
   await expect(page.getByText('Note: Seal with mastic')).toBeVisible();
 });
+
+test('length boxes take 150 1/2 and 12\' 6, say back what they read, and save feet, in inches and in feet', async ({ page }) => {
+  await newProject(page, 'Lengths');
+  await tool(page, 'Room');
+  await click(page, 10, 10);
+  await click(page, 30, 30);
+  const panel = page.locator('aside');
+  const type = async (label: RegExp, text: string, reads?: string) => {
+    const box = panel.getByLabel(label).first();
+    await box.fill(text);
+    if (reads) await expect(panel.getByText(reads, { exact: true })).toBeVisible();
+    await box.press('Enter');
+  };
+  await type(/^Length, in/, '240 1/2', `= 20' 1/2"`);
+  await type(/^Width, in/, "12' 6", `= 12' 6"`);
+  /* a number meant as feet is too small as inches, and says so instead of saving it */
+  await panel.getByLabel(/^Length, in/).fill('5');
+  await expect(panel.getByText('Lowest is 12')).toBeVisible();
+  await panel.getByLabel(/^Length, in/).press('Enter');
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await type(/^Wall height, in/, '20');
+  await panel.getByLabel('Lengths', { exact: false }).first().selectOption('ft');
+  await type(/^Duct height to centre, ft/, "12' 6", `= 12' 6"`);
+  await tool(page, 'Duct');
+  await page.getByLabel('Height, ft', { exact: true }).fill('13');
+  await expect(page.getByText(`= 13'`, { exact: true })).toBeVisible();
+  await page.keyboard.press('Escape');
+  const file = await download(page, async () => { await page.getByRole('button', { name: /^Export/ }).click(); await page.getByRole('button', { name: /Project file/ }).click(); });
+  const saved = JSON.parse(file.data.toString());
+  expect(saved.rooms[0].w).toBeCloseTo(20.041667, 5);
+  expect(saved.rooms[0].h).toBe(12.5);
+  expect(saved.settings.wallHeight).toBe(16);
+  expect(saved.settings.ductElevation).toBe(12.5);
+});
+
+test('dust words, the fire damper in 3D, and the Insert tool says what to do', async ({ page }) => {
+  await page.goto('./#/dust');
+  await page.getByRole('link', { name: 'New project' }).click();
+  await page.getByLabel('Project name').fill('Dust words');
+  await page.getByRole('button', { name: 'Create project' }).click();
+  await page.getByRole('button', { name: 'Fit' }).click();
+  await tool(page, 'Collector');
+  await click(page, 10, 20);
+  await tool(page, 'Duct');
+  await click(page, 10, 20);
+  await click(page, 40, 20);
+  await tool(page, 'Machine');
+  await click(page, 40, 20);
+  await expect(page.locator('aside').getByLabel('Port faces')).toBeVisible();
+  await tool(page, 'Fire damper');
+  await click(page, 25, 20);
+  await tool(page, 'Insert');
+  await click(page, 30, 30);
+  await expect(page.getByText('First pick a fitting in the panel.')).toBeVisible();
+  await button(page, '3D').click();
+  const tags = page.locator('.tags span');
+  await expect(tags.filter({ hasText: 'Fire damper' })).toHaveCount(1);
+  await expect(tags.filter({ hasText: /^0 CFM$/ })).toHaveCount(0);
+});
+
+test('a duct under the floor takes -6 1/2, and a sloped duct says its length box is on the plan', async ({ page }) => {
+  await newProject(page, 'Under');
+  await tool(page, 'Duct');
+  await click(page, 10, 20);
+  await click(page, 30, 20);
+  await click(page, 20, 20);
+  const panel = page.locator('aside');
+  const low = panel.getByLabel(/^Height to duct centre, in/);
+  await low.fill('-6 1/2');
+  await expect(panel.getByText(`= -6 1/2"`, { exact: true })).toBeVisible();
+  await low.press('Enter');
+  await panel.getByLabel(/^Height at the far end, in/).fill('24');
+  await panel.getByLabel(/^Height at the far end, in/).press('Enter');
+  await expect(panel.getByLabel(/Length on the plan, not along the slope/)).toBeVisible();
+  const file = await download(page, async () => { await page.getByRole('button', { name: /^Export/ }).click(); await page.getByRole('button', { name: /Project file/ }).click(); });
+  const saved = JSON.parse(file.data.toString());
+  expect(saved.ducts[0].z).toBeCloseTo(-6.5 / 12, 6);
+  expect(saved.ducts[0].z2).toBe(2);
+});

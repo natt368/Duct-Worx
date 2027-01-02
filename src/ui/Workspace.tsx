@@ -21,6 +21,8 @@ const TOOLS: [Exclude<Tool, 'scale' | 'bin'>, string, string?][] = [
   ['select', 'Select', 'V'], ['room', 'Room', 'R'], ['opening', 'Door, window, louver, floor hole'], ['duct', 'Duct', 'D'], ['connect', 'Connect', 'C'],
   ['out', 'Outlet', 'O'], ['unit', 'Makeup unit'], ['fan', 'Exhaust fan'], ['damper', 'Fire damper'], ['fit', 'Insert'], ['measure', 'Measure', 'M'],
 ];
+/* a few more words in the pop-up where the name alone says too little */
+const MORE: Partial<Record<Tool, string>> = { connect: ': join two ducts', fit: ': put a fitting made on the Fittings page on the plan' };
 
 const DUST_LABEL: Partial<Record<Tool, string>> = { out: 'Machine', unit: 'Collector' };
 
@@ -189,7 +191,7 @@ export function Workspace({ view }: { view: string }) {
           <>
             <div className={'tools' + (mode === '3d' ? ' in3d' : '')} role="toolbar" aria-label="Drawing tools" aria-orientation="vertical">
               {TOOLS.map(([t, name, k]) => { const label = (dust && DUST_LABEL[t]) || name; return (
-                <button key={t} aria-pressed={tool === t} aria-label={label} title={(k ? `${label} (key ${k})` : label) + (mode === '3d' && t === 'measure' ? '. Goes to 2D to measure.' : '')} onClick={() => pickTool(t)}>
+                <button key={t} aria-pressed={tool === t} aria-label={label} title={label + (MORE[t] ?? '') + (k ? ` (key ${k})` : '') + (mode === '3d' && t === 'measure' ? '. Goes to 2D to measure.' : '')} onClick={() => pickTool(t)}>
                   <Icon name={t} /><span className="lbl">{label}</span>
                 </button>
               ); })}
