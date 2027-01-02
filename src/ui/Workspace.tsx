@@ -103,7 +103,7 @@ export function Workspace({ view }: { view: string }) {
       if (t) { pickTool(t[0]); return; }
       const { sel, project: p } = useStore.getState();
       if ((k === 'delete' || k === 'backspace') && sel && sel.kind !== 'fitting') { e.preventDefault(); commit(remove(p!, sel)); useStore.setState({ sel: null }); }
-      else if (k === 'escape') useStore.setState({ sel: null, tool: 'select' });
+      else if (k === 'escape') useStore.setState({ sel: null, tool: 'select', placeFit: null, binFor: null });
     };
     addEventListener('keydown', onKey);
     return () => removeEventListener('keydown', onKey);

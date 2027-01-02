@@ -382,7 +382,7 @@ export function Plan() {
         {draw && (draw.kind === 'duct' || draw.kind === 'room') && (
           <form className="exact" onSubmit={(e) => { e.preventDefault(); enterTyped(); }}>
             <label>
-              {unitLabel(draw.kind === 'duct' ? 'Exact length, ft' : 'Size, ft (24x20)')}
+              {draw.kind === 'duct' ? unitLabel('Exact length, ft') : inInches() ? 'Size, in (288x240)' : 'Size, ft (24x20)'}
               <input id="exact" value={typed} onChange={(e) => setTyped(e.target.value)} inputMode={draw.kind === 'duct' ? 'decimal' : 'text'} autoComplete="off" />
             </label>
             <button type="submit">Draw</button>

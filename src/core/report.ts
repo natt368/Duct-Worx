@@ -85,7 +85,9 @@ export function materialLines(p: Project, c: Calc): MatLine[] {
     ...Object.entries(c.counts).sort().map(([t, n]) => line([t, String(n), ''])),
     ...p.items.filter((i) => s.system === 'dust' && i.type === 'unit' && i.binD && i.binH).map((i) => line([`${binName(i)}, ${inch(i.binD!)} across × ${inch(i.binH!)} tall${i.name ? ', for ' + i.name : ''}`, '1', ''])),
     ...p.openings.filter((o) => o.kind === 'floor').map((o) => line([`Hole in the floor, ${inch(o.width * 12)} × ${inch((o.height ?? 2) * 12)}${o.name ? ', ' + o.name : ''} (cut on site)`, '1', ''])),
-    ...(['out', 'unit', 'fan'] as const).map((t) => line([itemName(s, t), String(p.items.filter((i) => i.type === t).length), ''])).filter((x) => x.row[1] !== '0'),
+    /* outlets on an exhaust fan's duct are its grilles, not machines or supply outlets */
+    ...(['out', 'grille', 'unit', 'fan'] as const).map((t) => line([t === 'grille' ? 'Exhaust grille' : itemName(s, t),
+      String(p.items.filter((i) => (t === 'grille' ? i.type === 'out' && !!c.N[key(i)]?.fan : i.type === t && !(t === 'out' && c.N[key(i)]?.fan))).length), ''])).filter((x) => x.row[1] !== '0'),
   ];
   if (tot) {
     const fit = tot / lb - duct;
@@ -182,7 +184,8 @@ export function summarize(p: Project, c: Calc): Summary {
     const onRun = live.filter((o) => (c.N[key(o)]?.kids.length ?? 0) > 0 && !dropped.has(key(o)));
     if (onRun.length) say(`${onRun.length} machine${many(onRun.length, ' sits', 's sit')} on the run itself, so no Y or branch is counted for ${many(onRun.length, 'it', 'them')}. Move ${many(onRun.length, 'it', 'them')} off to the side and draw a branch.`, items(onRun));
     const least = (e: Calc['E'][number]) => (e.flows.length > 1 ? s.minMain ?? 3500 : s.minBranch ?? 4000);
-    const carry = c.E.filter((e) => !e.second && e.used && e.q);
+    /* an exhaust fan's duct carries no chips */
+    const carry = c.E.filter((e) => !e.second && e.used && e.q && !e.to?.fan);
     const slow = carry.filter((e) => e.v < least(e) * 0.97);
     if (slow.length) say(`${slow.length} section${many(slow.length, ' is', 's are')} too slow to carry chips, down to ${whole(Math.min(...slow.map((e) => e.v)))} ft/min. Use a smaller size.`, ducts(slow));
     /* a main sized for the big machine can be too slow when only a small one is open */
@@ -239,7 +242,8 @@ export function summarize(p: Project, c: Calc): Summary {
   if (hit.length) say(`${hit.length} place${many(hit.length, '', 's')} where two ducts run into each other. Raise or lower one of them.`, ducts(hit.flat().map((duct) => ({ duct }))));
   const inside = c.E.filter((e) => {
     const u = units.find((i) => i.x === e.from.x && i.y === e.from.y);
-    if (!u) return false;
+    /* a duct out of the top of the box runs above it: a joint over the box is fine */
+    if (!u || u.top) return false;
     const L = Math.hypot(e.end.x - e.from.x, e.end.y - e.from.y) || 1;
     return toFace(u, { x: (e.end.x - e.from.x) / L, y: (e.end.y - e.from.y) / L }) > e.len + 0.01;
   });

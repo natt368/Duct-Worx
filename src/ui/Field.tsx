@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { inInches, unitLabel } from '../core/format';
+import { inInches, typedToFeet, unitLabel } from '../core/format';
 
 interface Props {
   label: string;
@@ -22,7 +22,7 @@ export function Field(props: Props) {
   const { label, value, onPreview, onCommit, check, min, max, placeholder } = props;
   if (!inInches() || !/, ft\b(?![/²])/.test(label) || !(value === '' || isFinite(+value))) return <Box {...props} />;
   const r = (n: number) => String(Math.round(n * 10000) / 10000);
-  const back = (v: string) => (v.trim() !== '' && isFinite(+v) ? r(+v / 12) : v);
+  const back = typedToFeet;
   return (
     <Box {...props} label={unitLabel(label)} value={value === '' ? '' : r(+value * 12)}
       min={min === undefined ? undefined : min * 12} max={max === undefined ? undefined : max * 12}

@@ -41,6 +41,15 @@ export function parseFeet(s: string): number | null {
   return null;
 }
 
+/**
+ * What was typed in a box that shows inches for a value kept in feet, as feet: 150, 150 1/2, 12' 6 or 6" read as they
+ * would in a drawing box, and a minus number is inches below the floor. Anything else is handed back as typed, to be refused.
+ */
+export function typedToFeet(v: string): string {
+  const t = v.trim(), f = t === '' ? null : parseFeet(t), r = (n: number) => String(Math.round(n * 1e9) / 1e9);
+  return f !== null ? r(f) : t !== '' && isFinite(+t) ? r(+t / 12) : v;
+}
+
 export const safeName = (t: string): string =>
   t.replace(/[\\/:*?"<>|\u0000-\u001f]+/g, ' ').replace(/\s+/g, ' ').replace(/^[ .]+|[ .]+$/g, '').slice(0, 80) || 'Project';
 

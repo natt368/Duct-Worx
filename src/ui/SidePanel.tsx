@@ -23,6 +23,8 @@ function onSide(p: Project, o: Opening, side: Side, from: number): Partial<Openi
   const along = Math.min(Math.max(o.width / 2, from + o.width / 2), (vertical ? W : L) - o.width / 2);
   return vertical ? { vertical, x: side === 'right' ? L : 0, y: along } : { vertical, x: along, y: side === 'bottom' ? W : 0 };
 }
+/* a limit in feet, as the box shows it: a box in feet takes inches when lengths are in inches */
+const inUnits = (label: string, n: number) => (inInches() && /, ft\b(?![/²])/.test(label) ? Math.round(n * 12 * 1000) / 1000 : n);
 const sizeCheck = (v: string) => (!v || parseSize(v) ? null : 'Type a size like 14 or 20x12');
 
 function Panel({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
@@ -64,7 +66,7 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
     }),
   });
   const num = <T extends { id: string }>(list: ListKey, o: T, k: keyof T & string, label: string, min = 0) => (
-    <Field label={label} type="number" min={min} value={Math.round((o[k] as number) * 1000) / 1000}
+    <Field label={label} type="number" min={min} value={Math.round((o[k] as number) * 1e6) / 1e6}
       onPreview={(v) => preview(patch<T>(list, o.id, { [k]: +v } as Partial<T>))}
       onCommit={(v) => commit(patch<T>(list, o.id, { [k]: +v } as Partial<T>))} />
   );
@@ -76,7 +78,7 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
   const optional = <T extends { id: string }>(list: ListKey, o: T, k: keyof T & string, label: string, placeholder: string, max = 60, min = k === 'ceiling' ? 1 : k === 'z' || k === 'z2' ? -20 : 0) => {
     const change = (v: string) => patch<T>(list, o.id, { [k]: v.trim() === '' ? undefined : +v } as Partial<T>);
     /* never a value the project file would refuse when it is opened again */
-    const check = (v: string) => (v.trim() === '' || (isFinite(+v) && +v >= min && +v <= max) ? null : `A number from ${min} to ${max}, or blank`);
+    const check = (v: string) => (v.trim() === '' || (isFinite(+v) && +v >= min && +v <= max) ? null : `A number from ${inUnits(label, min)} to ${inUnits(label, max)}, or blank`);
     return <Field label={label} value={(o[k] as number | undefined) ?? ''} placeholder={placeholder} check={check} onPreview={(v) => preview(change(v))} onCommit={(v) => commit(change(v))} />;
   };
   const del = () => {
@@ -312,7 +314,7 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
         <Panel key={o.id} onClose={onClose} title={o.name || TY[o.type]?.n || 'Fitting'}>
           <p className="mut">{TY[o.type]?.n}, made in Fittings. It is on the list {o.qty} time{o.qty === 1 ? '' : 's'}; showing it here does not add one.</p>
           <Field label="Turn, degrees" type="number" value={at.turn ?? 0} onCommit={(v) => commit(set({ turn: +v || undefined }))} />
-          <Field label="Height above floor, ft" value={at.z ?? ''} placeholder={String(project.settings.ductElevation)} check={(v) => (v.trim() === '' || (isFinite(+v) && +v >= -20 && +v <= 60) ? null : 'A number from -20 to 60, or blank')} onCommit={(v) => commit(set({ z: v.trim() === '' ? undefined : +v }))} />
+          <Field label="Height above floor, ft" value={at.z ?? ''} placeholder={String(project.settings.ductElevation)} check={(v) => (v.trim() === '' || (isFinite(+v) && +v >= -20 && +v <= 60) ? null : `A number from ${inUnits(', ft', -20)} to ${inUnits(', ft', 60)}, or blank`)} onCommit={(v) => commit(set({ z: v.trim() === '' ? undefined : +v }))} />
           <p>
             <button className="go" onClick={() => { useStore.setState({ current: { src: 'extra', id: o.id } }); location.hash = `#/p/${project.id}/fittings`; }}>Open pattern, notes and connection</button>
             <button onClick={() => useStore.setState({ tool: 'fit', placeFit: o.id, sel: null })}>Move it</button>
