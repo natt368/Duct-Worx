@@ -7,7 +7,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { blows, faceOf, heading } from '../core/calc';
 import { addDucts, addOpening, connect, inBuilding, move, quant, newRun, placeItem, snapPoint, straighten } from '../core/edit';
-import { feet, whole } from '../core/format';
+import { unitLabel, feet, whole } from '../core/format';
 import { SnapToggle } from './SnapToggle';
 import { OpeningPick } from './OpeningPick';
 import { DrawSide, drawHeight, sideNames } from './DrawSide';
@@ -289,7 +289,8 @@ const HINT3D: Record<string, [string, string?]> = {
   duct: ['Tap where the run starts: a connection, or a spot on the chosen surface.', 'Now tap where the run goes.'],
   connect: ['Tap the first duct.', 'Now tap the duct to join it to.'],
   room: ['Tap one corner of the room on the floor.', 'Now tap the opposite corner.'],
-  opening: ['Pick door, overhead door or window below, then tap the wall where it goes.'],
+  opening: ['Pick what goes in below, then tap the wall where it goes (a floor hole: tap the floor).'],
+  damper: ['Tap a straight duct where the fire damper goes.'], fit: ['Pick a fitting in the panel, then tap the floor where it goes.'], bin: ['Tap the floor where the dust bin stands.'],
   out: ['Tap the floor where it goes.'], unit: ['Tap the floor where it goes. It can be outside the walls.'], fan: ['Tap where the fan goes. To put it on a wall, choose The walls below.'],
 };
 
@@ -381,15 +382,23 @@ export default function View3D({ onLost }: { onLost: () => void }) {
     }
     /* things on the floor or a wall are pointed at where they are, not at duct height */
     const low = () => (surface === 'walls' ? found : { ...found, ...aim.current!.level(px, py, 0) });
-    if (tool === 'out' || tool === 'unit' || tool === 'fan') {
+    if (tool === 'out' || tool === 'unit' || tool === 'fan' || tool === 'damper') {
       /* put down where it was tapped, at the height of what was tapped: the floor, the ceiling, a wall, a set height or a duct */
       const q = surface === 'floor' && !found.on ? low() : found;
       const put = placeItem(project, tool, q, 0.5, surface === 'floor' && !found.on ? undefined : surface === 'height' && !found.on ? drawHeight() : found.z);
       if (put.made) st.commit(put.p);
       return done({ kind: 'item', id: put.id });
     }
+    if (tool === 'fit' || tool === 'bin') {
+      const q = inBuilding(project, low()), id = tool === 'fit' ? st.placeFit : st.binFor;
+      if (!id) { setSaid('First pick a fitting in the panel.'); return; }
+      if (tool === 'fit') st.commit({ ...project, extraFittings: project.extraFittings.map((f) => (f.id === id ? { ...f, at: { ...f.at, x: q.x, y: q.y } } : f)) });
+      else st.commit({ ...project, items: project.items.map((i) => (i.id === id ? { ...i, binX: q.x, binY: q.y } : i)) });
+      useStore.setState({ placeFit: null, binFor: null });
+      return done(tool === 'fit' ? { kind: 'extra', id } : { kind: 'item', id });
+    }
     if (tool === 'opening') {
-      const put = addOpening(project, aim.current!.wall(px, py) ?? low(), st.opening);
+      const put = addOpening(project, st.opening === 'floor' ? low() : aim.current!.wall(px, py) ?? low(), st.opening);
       st.commit(put.p);
       return done({ kind: 'opening', id: put.id });
     }
@@ -479,7 +488,15 @@ export default function View3D({ onLost }: { onLost: () => void }) {
           <Box key={i} x={x} y={y} z={0} w={w} d={d} h={H} color={col.wall} opacity={0.08} edges={false} />
         ))}
         {show.walls && <Box x={0} y={0} z={0} w={L} d={W} h={H} color={col.wall} opacity={0} />}
-        {show.walls && project.openings.map((o) => (
+        {project.openings.filter((o) => o.kind === 'floor').map((o) => (
+          <Box key={o.id} x={o.x - o.width / 2} y={o.y - (o.height ?? 2) / 2} z={-0.05} w={o.width} d={o.height ?? 2} h={0.1} color={isSel('opening', o.id) ? col.sel : col.ink} opacity={0.6} sel={{ kind: 'opening', id: o.id }} />
+        ))}
+        {project.extraFittings.filter((q) => q.at).map((q) => {
+          const a = q.at!, across = (q.par.D ?? q.par.W ?? q.par.A ?? 12) / 12, long = (q.par.L ?? q.par.H ?? q.par.D ?? 12) / 12, turned = Math.abs(Math.round((a.turn ?? 0) / 90)) % 2 === 1;
+          const w = turned ? across : long, d = turned ? long : across, z = a.z ?? s.ductElevation;
+          return <Box key={q.id} x={a.x - w / 2} y={a.y - d / 2} z={z - across / 2} w={w} d={d} h={across} color={isSel('extra', q.id) ? col.sel : col.fit} sel={{ kind: 'extra', id: q.id }} />;
+        })}
+        {show.walls && project.openings.filter((o) => o.kind !== 'floor').map((o) => (
           <Box key={o.id} x={o.vertical ? o.x - 0.4 : o.x - o.width / 2} y={o.vertical ? o.y - o.width / 2 : o.y - 0.4} z={openingRise(o).sill} w={o.vertical ? 0.8 : o.width} d={o.vertical ? o.width : 0.8} h={openingRise(o).height}
             color={isSel('opening', o.id) ? col.sel : o.kind === 'window' ? col.duct : col.ink} opacity={o.kind === 'window' ? 0.45 : 0.3} sel={{ kind: 'opening', id: o.id }} />
         ))}
@@ -494,11 +511,12 @@ export default function View3D({ onLost }: { onLost: () => void }) {
             const b = housing(i), bin = dustBin(i, z, project);
             return (
               <group key={i.id}>
-                <Box x={i.x - b.w / 2} y={i.y - b.d / 2} z={Math.max(0, z - b.h / 2)} w={b.w} d={b.d} h={b.h} color={on ? col.sel : col.fit} sel={pickIt} />
+                <Box x={i.x - b.w / 2} y={i.y - b.d / 2} z={i.top && i.z === undefined ? 0 : Math.max(0, z - b.h / 2)} w={b.w} d={b.d} h={b.h} color={on ? col.sel : col.fit} sel={pickIt} />
                 {bin && <Drum x={bin.x} y={bin.y} d={bin.d} h={bin.h} color={on ? col.sel : col.duct} sel={pickIt} />}
               </group>
             );
           }
+          if (i.type === 'damper') return <Box key={i.id} x={i.x - 0.3} y={i.y - 0.3} z={z - 0.3} w={0.6} d={0.6} h={0.6} color={on ? col.sel : col.bad} opacity={0.35} sel={pickIt} />;
           const face = i.type === 'out' ? faceOf(i) : null, fw = face?.w ?? 1.6, fd = face?.d ?? 1.6;
           if (i.type === 'out') return <Box key={i.id} x={i.x - fw / 2} y={i.y - fd / 2} z={z - 0.15} w={fw} d={fd} h={0.3} color={on ? col.sel : c.N[i.x + ',' + i.y]?.hit ? col.ink : col.bad} sel={pickIt} />;
           /* the openings stand just proud of the housing: inlet on the back face, outlet on the front */
@@ -517,7 +535,7 @@ export default function View3D({ onLost }: { onLost: () => void }) {
           );
         })}
         {/* which way each unit and fan blows: above the unit, beside the fan */}
-        {show.arrows && project.items.filter((i) => i.type !== 'out').map((i) => {
+        {show.arrows && project.items.filter((i) => i.type === 'unit' || i.type === 'fan').map((i) => {
           const way = blows(project, i), roof = !way.x && !way.y, unit = i.type === 'unit', out = unit ? (project.settings.system === 'dust' ? -4 : 4) : 2.4;
           const at = v3(i.x + way.x * out, i.y + way.y * out, heightOf(i) + (roof ? 2 : unit ? 2.8 : 0));
           return <Arrow key={'flow' + i.id} at={at} to={roof ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(way.x, 0, way.y)} length={3.6} color={unit ? col.ink : col.fan} />;
@@ -548,8 +566,8 @@ export default function View3D({ onLost }: { onLost: () => void }) {
           </label>
         )}
         {(tool === 'duct' || tool === 'unit' || tool === 'out' || tool === 'fan') && surface === 'height' && (
-          <label className="snap">Height, ft
-            <input aria-label="Height, ft" size={4} inputMode="decimal" placeholder={tool === 'duct' ? String(s.ductElevation) : 'auto'} value={drawZ} onChange={(e) => useStore.setState({ drawZ: e.target.value })} />
+          <label className="snap">{unitLabel('Height, ft')}
+            <input aria-label={unitLabel('Height, ft')} size={4} inputMode="decimal" placeholder={tool === 'duct' ? String(s.ductElevation) : 'auto'} value={drawZ} onChange={(e) => useStore.setState({ drawZ: e.target.value })} />
           </label>
         )}
         <div className="group" role="group" aria-label="View from">

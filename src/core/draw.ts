@@ -3,7 +3,7 @@ import type { Calc } from './calc';
 import { blows, faceOf } from './calc';
 import { extent } from './edit';
 import type { Fitting, Pt2, Pt3 } from './fittings';
-import { inch, whole } from './format';
+import { feet, inInches, inch, whole } from './format';
 import { SHEET_WIDTH, type Layout } from './nest';
 import type { JobFitting, MatRow } from './report';
 import { DUST_SAFETY, SAFETY, TEST_PIECE } from './safety';
@@ -124,14 +124,29 @@ export function planSheet(p: Project, c: Calc, date: string): Op[] {
   const t = (text: string, v: { x: number; y: number }, dx: number, dy: number, sz = 7, r?: 1) => { const z = X(v); o.push({ t: text, x: z[0] + dx, y: z[1] + dy, sz, a: 'middle', r }); };
   p.rooms.forEach((r) => { o.push({ p: box(r.x, r.y, r.w, r.h), z: 1, s: 'room', f: 0.93 }); t(r.name, { x: r.x + r.w / 2, y: r.y }, 0, 11, 8); });
   o.push({ p: box(0, 0, s.length, s.width), z: 1, s: 'cut' });
-  p.openings.forEach((w) => o.push({ p: w.vertical ? box(w.x - 0.3, w.y - w.width / 2, 0.6, w.width) : box(w.x - w.width / 2, w.y - 0.3, w.width, 0.6), z: 1, s: 'cut', f: w.kind === 'window' ? 0.4 : 1 }));
+  p.openings.forEach((w) => {
+    if (w.kind === 'floor') {
+      const h = w.height ?? 2;
+      o.push({ p: box(w.x - w.width / 2, w.y - h / 2, w.width, h), z: 1, s: 'bend' }, { p: [X({ x: w.x - w.width / 2, y: w.y - h / 2 }), X({ x: w.x + w.width / 2, y: w.y + h / 2 })], z: 1, s: 'dim' });
+      t(w.name || 'Floor hole', { x: w.x, y: w.y + h / 2 }, 0, 9, 6);
+    } else o.push({ p: w.vertical ? box(w.x - 0.3, w.y - w.width / 2, 0.6, w.width) : box(w.x - w.width / 2, w.y - 0.3, w.width, 0.6), z: 1, s: 'cut', f: w.kind === 'window' ? 0.4 : 1 });
+  });
   c.E.forEach((e) => o.push({ p: e.poly.map(X), z: 1, s: 'face', f: 0.86 }));
   c.shapes.forEach((q) => o.push({ p: q.p.map(X), z: 1, s: 'face', f: 0.68 }));
   c.E.forEach((e) => {
     const v = e.a.x === e.b.x, d = Math.max((e.s.w / 24) * k, 2) + 4;
     if (e.net * k > 24) { if (v) t(e.s.t, e.mid, d + 5, 0, 7, 1); else t(e.s.t, e.mid, 0, -d); }
   });
+  /* fittings made in Fittings and put on the plan */
+  p.extraFittings.forEach((q) => {
+    if (!q.at) return;
+    const across = (q.par.D ?? q.par.W ?? q.par.A ?? 12) / 12, long = (q.par.L ?? q.par.H ?? q.par.D ?? 12) / 12;
+    o.push({ p: box(q.at.x - long / 2, q.at.y - across / 2, long, across), z: 1, s: 'cut', f: 0.68 });
+    t(q.name || 'Fitting', q.at, 0, (-across * k) / 2 - 4, 6);
+  });
+  c.louvers.forEach((l) => t(`louver, air ${l.flow}`, l.n, 0, -8, 6));
   p.items.forEach((i) => {
+    if (i.type === 'damper') { t('FD', i, 0, 3, 6); return; }
     const face = i.type === 'out' ? faceOf(i) : null;
     const w = face?.w ?? (i.type === 'unit' ? housing(i).w : 2), z = face?.d ?? (i.type === 'unit' ? housing(i).d : 2);
     o.push({ p: box(i.x - w / 2, i.y - z / 2, w, z), z: 1, s: 'cut', f: i.type === 'unit' ? 0.55 : 1 });
@@ -147,7 +162,7 @@ export function planSheet(p: Project, c: Calc, date: string): Op[] {
       o.push({ p: [tip(r + 0.4, 0.15), tip(r + 2, 0.15), tip(r + 2, 0.7), tip(r + 3.2, 0), tip(r + 2, -0.7), tip(r + 2, -0.15), tip(r + 0.4, -0.15)], z: 1, s: 'cut', f: 0.2 });
     }
   });
-  o.push({ t: p.name + ': duct plan', x: 28, y: 576, sz: 14 }, { t: `${s.length} × ${s.width} ft. ${date}. Not to a standard scale.`, x: 764, y: 576, sz: 9, a: 'end' }, safetyLine(), ...dustLine(p));
+  o.push({ t: p.name + ': duct plan', x: 28, y: 576, sz: 14 }, { t: `${feet(s.length)} × ${feet(s.width)}. ${date}. Not to a standard scale.`, x: 764, y: 576, sz: 9, a: 'end' }, safetyLine(), ...dustLine(p));
   /* a collector's dust bin, drawn as a circle where it stands */
   for (const i of p.items) {
     const b = i.type === 'unit' ? dustBin(i, i.z ?? c.E.find((e) => e.from.x === i.x && e.from.y === i.y)?.z ?? s.ductElevation, p) : null;
@@ -167,15 +182,25 @@ export function planSheet(p: Project, c: Calc, date: string): Op[] {
   return o;
 }
 
-export function materialSheets(rows: MatRow[]): Op[][] {
+export function materialSheets(rows: MatRow[], title = 'Material list'): Op[][] {
+  /* a long line (a fitting with a note) wraps under itself, clear of the amount and weight */
+  const wrap = (t: string): string[] => {
+    const out: string[] = [];
+    let line = '';
+    for (const w of t.split(' ')) {
+      if (line && (line + ' ' + w).length > 96) { out.push(line); line = w; } else line = line ? line + ' ' + w : w;
+    }
+    return [...out, line];
+  };
+  const lines = rows.flatMap((m) => wrap(m[0]).map((t, i): MatRow => [t, i ? '' : m[1], i ? '' : m[2]]));
   const pages: Op[][] = [];
-  for (let i = 0; i < rows.length || !i; i += 36) {
-    const o: Op[] = [{ t: 'Material list', x: 36, y: 48, sz: 16 }];
-    rows.slice(i, i + 36).forEach((m, n) => {
-      const y = 74 + n * 13.5;
+  for (let i = 0; i < lines.length || !i; i += 36) {
+    const o: Op[] = [{ t: title, x: 36, y: 48, sz: 16 }, { t: 'Amount', x: 600, y: 62, sz: 8, a: 'end' }, { t: 'Weight', x: 750, y: 62, sz: 8, a: 'end' }];
+    lines.slice(i, i + 36).forEach((m, n) => {
+      const y = 78 + n * 13.5;
       o.push({ t: m[0], x: 36, y, sz: 9 }, { t: m[1], x: 600, y, sz: 9, a: 'end' }, { t: m[2], x: 750, y, sz: 9, a: 'end' }, { p: [[36, y + 4], [750, y + 4]], s: 'dim' });
     });
-    o.push(safetyLine());
+    o.push({ t: `Page ${i / 36 + 1} of ${Math.max(1, Math.ceil(lines.length / 36))}`, x: 750, y: 48, sz: 9, a: 'end' }, safetyLine());
     pages.push(o);
   }
   return pages;
@@ -240,7 +265,7 @@ export function metalSheet(l: Layout, i: number, gauge: number): Op[] {
   const k = Math.min(736 / l.length, 470 / SHEET_WIDTH), x0 = 396 - (l.length * k) / 2, y0 = 70;
   const at = ([x, y]: Pt2): Pt2 => [x0 + x * k, y0 + (SHEET_WIDTH - y) * k];
   const o: Op[] = [
-    { t: `Sheet ${i + 1} of ${l.sheets.length}: 4 × ${l.length / 12} ft, ${gauge} ga`, x: 28, y: 40, sz: 14 },
+    { t: `Sheet ${i + 1} of ${l.sheets.length}: ${inInches() ? '48" × ' + l.length + '"' : '4 × ' + l.length / 12 + ' ft'}, ${gauge} ga`, x: 28, y: 40, sz: 14 },
     { p: [[0, 0], [l.length, 0], [l.length, SHEET_WIDTH], [0, SHEET_WIDTH]].map((q) => at(q as Pt2)), z: 1, s: 'room' },
   ];
   for (const q of l.sheets[i]) {

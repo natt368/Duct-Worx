@@ -25,6 +25,12 @@ export function JobSettings() {
   );
   return (
     <>
+      <label className="field">Lengths
+        <select value={s.units ?? ''} onChange={(e) => set({ units: (e.target.value || undefined) as 'ft' | undefined })}>
+          <option value="">All in inches (150")</option>
+          <option value="ft">Feet and inches (12' 6")</option>
+        </select>
+      </label>
       <Field label="Customer or site" value={project.customer} onCommit={(v) => commit({ ...project, customer: v })} />
       <section>
         <h3>Building</h3>

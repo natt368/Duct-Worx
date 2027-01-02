@@ -90,6 +90,8 @@ export function Fittings({ onSettings }: { onSettings: () => void }) {
         <div className="acts">
           {src === 'new' && <button className="go" disabled={!built} onClick={() => { const id = newId(); commit({ ...project, extraFittings: [...project.extraFittings, { id, ...structuredClone(draft) }] }); select({ src: 'extra', id }); }}>Add to job</button>}
           {src === 'extra' && <button onClick={() => { commit({ ...project, extraFittings: project.extraFittings.filter((x) => x.id !== extra!.id) }); select({ src: 'new' }); }}>Remove from job</button>}
+          {src === 'new' && <button disabled={!built} onClick={() => { const id = newId(); commit({ ...project, extraFittings: [...project.extraFittings, { id, ...structuredClone(draft) }] }); useStore.setState({ tool: 'fit', placeFit: id, sel: null, mode: '2d' }); location.hash = `#/p/${project.id}`; }}>Add to job and put it on the plan</button>}
+          {src === 'extra' && <button onClick={() => { useStore.setState({ tool: 'fit', placeFit: extra!.id, sel: null, mode: '2d' }); location.hash = `#/p/${project.id}`; }}>{extra!.at ? 'Move it on the plan' : 'Put it on the plan'}</button>}
           {src === 'plan' && (
             <>
               <button onClick={() => { const o = { ...project.fittingOverrides }; delete o[plan!.label]; commit({ ...project, fittingOverrides: o }); }}>Reset to standard</button>

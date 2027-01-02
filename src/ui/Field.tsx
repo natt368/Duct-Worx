@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { inInches, unitLabel } from '../core/format';
 
 interface Props {
   label: string;
@@ -16,7 +17,21 @@ interface Props {
 }
 
 /** A box that shows the change while you type and records one undo step when you leave it. */
-export function Field({ label, value, type = 'text', onPreview, onCommit, check, ...rest }: Props) {
+export function Field(props: Props) {
+  /* a box in feet shows and takes inches when lengths are in inches; what it hands back is still feet */
+  const { label, value, onPreview, onCommit, check, min, max, placeholder } = props;
+  if (!inInches() || !/, ft\b(?![/²])/.test(label) || !(value === '' || isFinite(+value))) return <Box {...props} />;
+  const r = (n: number) => String(Math.round(n * 10000) / 10000);
+  const back = (v: string) => (v.trim() !== '' && isFinite(+v) ? r(+v / 12) : v);
+  return (
+    <Box {...props} label={unitLabel(label)} value={value === '' ? '' : r(+value * 12)}
+      min={min === undefined ? undefined : min * 12} max={max === undefined ? undefined : max * 12}
+      placeholder={placeholder?.replace(/^\d+(?:\.\d+)?/, (n) => r(+n * 12))}
+      check={check && ((v) => check(back(v)))} onPreview={onPreview && ((v) => onPreview(back(v)))} onCommit={(v) => onCommit(back(v))} />
+  );
+}
+
+function Box({ label, value, type = 'text', onPreview, onCommit, check, ...rest }: Props) {
   const [text, setText] = useState(String(value));
   const [editing, setEditing] = useState(false);
   useEffect(() => { if (!editing) setText(String(value)); }, [value, editing]);

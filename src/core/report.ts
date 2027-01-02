@@ -1,8 +1,8 @@
 import { calc, key, type Calc , heading } from './calc';
 import { TY, make, type Fitting } from './fittings';
-import { inch, whole } from './format';
+import { feet, inch, whole } from './format';
 import { heatBtuh, parseSize } from './sizing';
-import { binName, dustBin, itemName, toFace, WEIGHT_PER_FT2, type Join, type Params, type Project, type Room } from './types';
+import { binName, dustBin, housing, itemName, toFace, WEIGHT_PER_FT2, type Item, type Join, type Params, type Project, type Room } from './types';
 
 export interface JobFitting { type: string; label: string; qty: number; par: Params; join?: Join; note?: string; b?: Fitting; err?: string; extra?: string }
 
@@ -51,7 +51,10 @@ export function materialLines(p: Project, c: Calc): MatLine[] {
   };
   /* sections of one straight pipe are added up before it is cut into lengths */
   const pipes = new Map<Calc['E'][number], { s: Calc['extra'][number]['s']; len: number }>();
+  /* hose is bought by the foot, not in joints, and is not sheet metal */
+  const hose: Record<string, { l: number; d: number }> = {};
   c.E.forEach((e) => {
+    if (e.flex) { const h = (hose[e.s.t] ??= { l: 0, d: e.s.w }); h.l += e.net; return; }
     const k = e.duct + '|' + e.s.t, more = short[k]?.len ?? 0;
     delete short[k];
     const head = e.pipe ?? e, got = pipes.get(head);
@@ -73,13 +76,15 @@ export function materialLines(p: Project, c: Calc): MatLine[] {
   const wt = (x: number, straight = false) => { tot += x * lb; if (straight) duct += x; return whole(x * lb) + ' lb'; };
   const line = (row: MatRow, fit?: MatLine['fit']): MatLine => (fit ? { row, fit } : { row });
   const rows: MatLine[] = [
-    ...Object.entries(by).sort((a, b) => b[1].d - a[1].d).map(([t, b]) => line([t + ' duct', `${+b.l.toFixed(1)} ft (${b.n} × ${joint} ft joints)`, wt(b.l * b.c, true)])),
+    ...Object.entries(by).sort((a, b) => b[1].d - a[1].d).map(([t, b]) => line([t + ' duct', `${feet(b.l)} (${b.n} × ${joint} ft joints)`, wt(b.l * b.c, true)])),
+    ...Object.entries(hose).sort((a, b) => b[1].d - a[1].d).map(([t, h]) => line([`${t} ${s.system === 'dust' ? 'flex hose' : 'flex duct'}`, feet(Math.ceil(h.l)), ''])),
     ...jobFittings(p, c).map((q) => line([
       q.label + (q.join ? `, ${q.join.toLowerCase()}` : '') + (q.err ? ' (cannot be drawn: check its sizes)' : '') + (q.note ? `. Note: ${q.note}` : ''),
       String(q.qty), q.b ? wt((q.b.area / 144) * q.qty) : '',
     ], { label: q.label, ...(q.extra && { extra: q.extra }) })),
     ...Object.entries(c.counts).sort().map(([t, n]) => line([t, String(n), ''])),
     ...p.items.filter((i) => s.system === 'dust' && i.type === 'unit' && i.binD && i.binH).map((i) => line([`${binName(i)}, ${inch(i.binD!)} across × ${inch(i.binH!)} tall${i.name ? ', for ' + i.name : ''}`, '1', ''])),
+    ...p.openings.filter((o) => o.kind === 'floor').map((o) => line([`Hole in the floor, ${inch(o.width * 12)} × ${inch((o.height ?? 2) * 12)}${o.name ? ', ' + o.name : ''} (cut on site)`, '1', ''])),
     ...(['out', 'unit', 'fan'] as const).map((t) => line([itemName(s, t), String(p.items.filter((i) => i.type === t).length), ''])).filter((x) => x.row[1] !== '0'),
   ];
   if (tot) {
@@ -102,7 +107,7 @@ export function roomAir(p: Project, c: Calc, room: Room): RoomAir {
   const inside = (i: { x: number; y: number }, r: Room) => i.x >= r.x && i.x <= r.x + r.w && i.y >= r.y && i.y <= r.y + r.h;
   const area = room.w * room.h, ceiling = room.ceiling ?? p.settings.wallHeight, volume = area * ceiling;
   const target = Math.round(room.ach ? (volume * room.ach) / 60 : (room.cfm ?? 0));
-  const supplied = p.items.filter((i) => i.type === 'out' && c.N[key(i)]?.hit && p.rooms.find((r) => inside(i, r)) === room).reduce((a, i) => a + i.cfm, 0);
+  const supplied = p.items.filter((i) => i.type === 'out' && c.N[key(i)]?.hit && !c.N[key(i)]?.fan && p.rooms.find((r) => inside(i, r)) === room).reduce((a, i) => a + i.cfm, 0);
   return { area, ceiling, volume, target, supplied, short: target > 0 && supplied < target };
 }
 
@@ -152,7 +157,9 @@ export function summarize(p: Project, c: Calc): Summary {
   const dust = s.system === 'dust';
   const sum = (t: string) => p.items.filter((i) => i.type === t).reduce((a, i) => a + i.cfm, 0);
   const unit = sum('unit'), exhaust = sum('fan'), outs = p.items.filter((i) => i.type === 'out');
-  const live = outs.filter((o) => c.N[key(o)].hit), dead = outs.filter((o) => !c.N[key(o)].hit);
+  /* outlets on an exhaust fan's duct are grilles it pulls from: not makeup air */
+  const grille = (o: Item) => !!c.N[key(o)]?.fan;
+  const live = outs.filter((o) => c.N[key(o)].hit && !grille(o)), dead = outs.filter((o) => !c.N[key(o)].hit);
   /* with dust, only the machines running at once have to be moved */
   const delivered = dust ? p.items.filter((i) => i.type === 'unit').reduce((a, u) => a + (c.N[key(u)]?.sum ?? 0), 0) : live.reduce((a, o) => a + o.cfm, 0);
   const units = p.items.filter((i) => i.type === 'unit');
@@ -224,7 +231,8 @@ export function summarize(p: Project, c: Calc): Summary {
   const over = c.E.filter((e) => {
     const half = (e.s.h ?? e.s.w) / 24, mid = { x: (e.a.x + e.b.x) / 2, y: (e.a.y + e.b.y) / 2 };
     const room = p.rooms.find((r) => mid.x > r.x && mid.x < r.x + r.w && mid.y > r.y && mid.y < r.y + r.h);
-    return e.z + half > Math.min(s.wallHeight, room?.ceiling ?? s.wallHeight) + 0.001 || e.z - half < 0;
+    const top = Math.max(e.z, e.z1), low = Math.min(e.z, e.z1);
+    return top + half > Math.min(s.wallHeight, room?.ceiling ?? s.wallHeight) + 0.001 || (low - half < 0 && low + half > 0);
   });
   if (over.length) say(`${over.length} section${many(over.length, ' goes', 's go')} above the ceiling or wall height, or into the floor. Change the duct height.`, ducts(over));
   const hit = clashes(c);
@@ -239,7 +247,43 @@ export function summarize(p: Project, c: Calc): Summary {
     const b = dustBin(u, u.z ?? c.E.find((e) => e.from.x === u.x && e.from.y === u.y)?.z ?? s.ductElevation, p);
     if (b && !b.clear) say('The dust bin has no room: not under the collector, and no free side inside the building. Move or raise the collector.', items([u]));
   }
+  /* nothing but a duct's own start may be inside a unit, collector or fan box */
+  const boxes = p.items.filter((i) => i.type === 'unit' || (i.type === 'fan' && c.N[key(i)]?.root)).map((i) => {
+    const h = housing(i), z = i.z ?? c.E.find((e) => e.from.x === i.x && e.from.y === i.y)?.z ?? s.ductElevation;
+    const base = i.top && i.z === undefined ? 0 : Math.max(0, z - h.h / 2), m = 0.05;
+    return { i, x0: i.x - h.w / 2 + m, x1: i.x + h.w / 2 - m, y0: i.y - h.d / 2 + m, y1: i.y + h.d / 2 - m, z0: base + m, z1: base + h.h - m };
+  });
+  const inBox = (q: { x: number; y: number }, z: number, half: number) => boxes.find((b) => q.x > b.x0 && q.x < b.x1 && q.y > b.y0 && q.y < b.y1 && z + half > b.z0 && z - half < b.z1);
+  const through = new Set<string>(), struck = new Set<Item>();
+  for (const e of c.E) {
+    const u = heading(e.from, e.end), half = (e.s.h ?? e.s.w) / 24;
+    for (let t = e.t0 * e.g; t <= e.len - e.t1 * e.g + 1e-9; t += 0.25) {
+      const b = inBox({ x: e.from.x + u.x * t, y: e.from.y + u.y * t }, e.z + ((e.z1 - e.z) * t) / (e.len || 1), half);
+      if (b) { through.add(e.duct); struck.add(b.i); break; }
+    }
+  }
+  /* each fitting outline, at the height of the joint it sits at */
+  const ends = c.E.flatMap((e) => [{ q: e.from, z: e.z, half: (e.s.h ?? e.s.w) / 24, duct: e.duct }, { q: e.end, z: e.z1, half: (e.s.h ?? e.s.w) / 24, duct: e.duct }]);
+  for (const f of c.shapes) {
+    if (!f.f || !ends.length) continue;
+    const mid = { x: f.p.reduce((a, q) => a + q.x, 0) / f.p.length, y: f.p.reduce((a, q) => a + q.y, 0) / f.p.length };
+    const at = ends.reduce((a, b) => (Math.hypot(b.q.x - mid.x, b.q.y - mid.y) < Math.hypot(a.q.x - mid.x, a.q.y - mid.y) ? b : a));
+    const b = [mid, ...f.p].map((q) => inBox(q, at.z, at.half * 0.5)).find(Boolean);
+    if (b) { through.add(at.duct); struck.add(b.i); }
+  }
+  if (through.size) say(`A duct or fitting passes through the ${dust ? 'collector' : 'unit'} or fan box. Run it around the box, change its height, or make the box smaller.`, [...ducts([...through].map((duct) => ({ duct }))), ...items([...struck])]);
+  if (c.compound.length) say(`${c.compound.length} duct${many(c.compound.length, ' turns', 's turn')} and changes slope at the same joint. No standard elbow does both: lay ${many(c.compound.length, 'it', 'them')} out on site, or put a short level piece between.`, ducts(c.compound.map((duct) => ({ duct }))));
+  const badDamper = c.dampers.filter((d) => !d.ok);
+  if (badDamper.length) say(`${badDamper.length} fire damper${many(badDamper.length, ' is', 's are')} not on a straight piece of duct. Slide ${many(badDamper.length, 'it', 'them')} off the bend, branch or hose.`, ducts(badDamper));
+  const loose = p.items.filter((i) => i.type === 'damper' && !c.dampers.some((d) => d.n.x === i.x && d.n.y === i.y));
+  if (loose.length) say(`${loose.length} fire damper${many(loose.length, ' is', 's are')} not on a duct that carries air. Put ${many(loose.length, 'it', 'them')} on a duct.`, items(loose));
+  for (const f of p.items.filter((i) => i.type === 'fan' && c.N[key(i)]?.root && !c.N[key(i)]?.loose)) {
+    const pull = outs.filter((o) => c.N[key(o)]?.fan && c.N[key(o)]?.hit && routeTo(c, key(o)) === key(f)).reduce((a, o) => a + o.cfm, 0);
+    if (Math.abs(pull - f.cfm) > Math.max(10, f.cfm * 0.05)) say(`The grilles on the exhaust fan's duct add up to ${whole(pull)} CFM, but the fan is set to ${whole(f.cfm)} CFM. Set them to match.`, items([f]));
+  }
   if (inside.length) say(`A joint, bend or ${dust ? 'machine' : 'outlet'} sits inside the ${dust ? 'collector' : 'unit'} box. Move it outside, or make the box smaller.`, ducts(inside));
+  const under = c.E.filter((e) => Math.max(e.z, e.z1) + (e.s.h ?? e.s.w) / 24 <= 0);
+  if (under.length && !p.openings.some((o) => o.kind === 'floor')) say('Duct runs under the floor, but there is no hole in the floor for it. Add one with the Door, window, louver, floor hole tool.', ducts(under));
   const short = c.risers.filter((v) => v.tight);
   if (short.length) say(`${short.length} height change${many(short.length, ' is', 's are')} too small for the elbows. Make the difference bigger, or remove it.`, ducts(short));
   for (const room of p.rooms) {
@@ -276,4 +320,11 @@ export function joinSpots(p: Project, c: Calc, all = true): { x: number; y: numb
     if (near) { near.x += x; near.y += y; near.n++; } else out.push({ x, y, n: 1, f: q.f, text });
   }
   return out.map((o) => ({ x: o.x / o.n, y: o.y / o.n, text: o.text, f: o.f }));
+}
+
+/** The unit or fan a joint's air goes back to, by its key. */
+function routeTo(c: Calc, k: string): string | undefined {
+  let n = c.N[k];
+  for (let i = 0; n?.par && i < 100000; i++) n = n.par;
+  return n ? key(n) : undefined;
 }

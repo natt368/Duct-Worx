@@ -3,7 +3,7 @@ import { calcOf } from './calcOf';
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { blows, ductEnds, faceOf, key, type Calc, type XY, nearestOn } from '../core/calc';
 import { addDucts, addOpening, placeItem, anywhere, extent, connect, dragEnd, exactEnd, inBuilding, move, onWall, quant, resizeRoom, newRun, resizeBuilding, snapPoint, snapValue, straighten, type Ref } from '../core/edit';
-import { feet, parseFeet, whole } from '../core/format';
+import { inInches, unitLabel, feet, parseFeet, whole } from '../core/format';
 import { joinSpots } from '../core/report';
 import { dustBin, housing, newId, type Duct, type Project } from '../core/types';
 import { looking, useStore, type Selection } from '../state/store';
@@ -33,7 +33,10 @@ const HINT: Record<string, string> = {
   duct: 'Drag from the unit or an existing duct to where the air should go, or tap the start, then the end. Type a length and press Enter for an exact run.',
   room: 'Drag a box to mark a room, or tap one corner and type a size such as 24x20.',
   connect: 'Tap the first duct, then the one to join it to.',
-  opening: 'Pick door, overhead door or window below, then tap the wall where it goes. Drag it to move it.',
+  opening: 'Pick what goes in below, then tap where it goes: a door, window or louver on a wall, a hole anywhere on the floor. Drag it to move it.',
+  damper: 'Tap a straight duct where the fire damper goes, usually where the duct passes through a fire-rated wall.',
+  fit: 'Pick a fitting you made in Fittings, in the panel, then tap where it goes on the plan.',
+  bin: 'Tap where the dust bin stands, apart from the collector.',
   out: 'Tap where air should come out. Near a duct, it snaps on.',
   unit: 'Tap where the makeup air unit goes. It can be outside the walls.',
   fan: 'Tap where the fan sits. It can be outside the walls.',
@@ -51,7 +54,7 @@ const DUST_HINT: Record<string, string> = {
 function reads(kind: Draw['kind'], text: string): string {
   const parts = kind === 'room' ? text.split(/[x×]/i) : [text];
   const got = parts.map((t) => parseFeet(t));
-  if (got.length !== (kind === 'room' ? 2 : 1) || got.some((n) => !n)) return kind === 'room' ? "Type like 24x20 or 24'6x20" : "Type like 12.5 or 12' 6";
+  if (got.length !== (kind === 'room' ? 2 : 1) || got.some((n) => !n)) return inInches() ? (kind === 'room' ? 'Type like 288x240' : 'Type like 150 or 150 1/2') : kind === 'room' ? "Type like 24x20 or 24'6x20" : "Type like 12.5 or 12' 6";
   return '= ' + got.map((n) => feet(n!)).join(' × ');
 }
 
@@ -209,7 +212,20 @@ export function Plan() {
       drag.current = { t: 'draw', sx: q.x, sy: q.y, second: false };
       return;
     }
-    if (tool === 'out' || tool === 'unit' || tool === 'fan') {
+    if (tool === 'fit') {
+      const id = st.placeFit;
+      if (!id) { setSaid('First pick a fitting in the panel.'); return; }
+      st.commit({ ...project, extraFittings: project.extraFittings.map((q) => (q.id === id ? { ...q, at: { ...q.at, ...anywhere(project, w) } } : q)) });
+      useStore.setState({ sel: { kind: 'extra', id }, tool: 'select', placeFit: null });
+      return;
+    }
+    if (tool === 'bin') {
+      const id = st.binFor, at = anywhere(project, w);
+      if (id) st.commit({ ...project, items: project.items.map((i) => (i.id === id ? { ...i, binX: at.x, binY: at.y } : i)) });
+      useStore.setState({ sel: id ? { kind: 'item', id } : null, tool: 'select', binFor: null });
+      return;
+    }
+    if (tool === 'out' || tool === 'unit' || tool === 'fan' || tool === 'damper') {
       const put = placeItem(project, tool, w, reach);
       if (put.made) st.commit(put.p);
       useStore.setState({ sel: { kind: 'item', id: put.id }, tool: 'select' });
@@ -257,8 +273,8 @@ export function Plan() {
       return;
     }
     if (prev) pointers.current.set(e.pointerId, q);
-    if (e.pointerType === 'mouse' && !d && (twoPoint(tool) ? tool !== 'scale' && !(draw && !draw.done) : tool === 'out' || tool === 'unit' || tool === 'fan'))
-      setHover(tool === 'duct' || tool === 'out' ? snapPoint(project, w, reach, tool === 'duct') : tool === 'unit' || tool === 'fan' ? anywhere(project, w) : inBuilding(project, w));
+    if (e.pointerType === 'mouse' && !d && (twoPoint(tool) ? tool !== 'scale' && !(draw && !draw.done) : tool === 'out' || tool === 'unit' || tool === 'fan' || tool === 'damper'))
+      setHover(tool === 'duct' || tool === 'out' || tool === 'damper' ? snapPoint(project, w, reach, tool === 'duct') : tool === 'unit' || tool === 'fan' ? anywhere(project, w) : inBuilding(project, w));
     else if (hover) setHover(null);
     if (draw && !draw.done && twoPoint(tool)) setDraw({ ...draw, to: snapFor(tool, w, draw.a) });
     if (!d) return;
@@ -356,7 +372,7 @@ export function Plan() {
         {draw?.kind === 'scale' && draw.done && (
           <form className="exact" onSubmit={(e) => { e.preventDefault(); applyScale(); }}>
             <label>
-              Real distance between the points, ft
+              {unitLabel('Real distance between the points, ft')}
               <input id="exact" autoFocus value={typed} onChange={(e) => setTyped(e.target.value)} inputMode="decimal" autoComplete="off" />
             </label>
             <button type="submit">Apply</button>
@@ -366,7 +382,7 @@ export function Plan() {
         {draw && (draw.kind === 'duct' || draw.kind === 'room') && (
           <form className="exact" onSubmit={(e) => { e.preventDefault(); enterTyped(); }}>
             <label>
-              {draw.kind === 'duct' ? 'Exact length, ft' : 'Size, ft (24x20)'}
+              {unitLabel(draw.kind === 'duct' ? 'Exact length, ft' : 'Size, ft (24x20)')}
               <input id="exact" value={typed} onChange={(e) => setTyped(e.target.value)} inputMode={draw.kind === 'duct' ? 'decimal' : 'text'} autoComplete="off" />
             </label>
             <button type="submit">Draw</button>
@@ -377,8 +393,8 @@ export function Plan() {
         {tool === 'duct' && (
           <>
             <DrawSide />
-            <label className="snap">Height, ft
-              <input aria-label="Height, ft" size={4} inputMode="decimal" placeholder="auto" value={drawZ} onChange={(e) => useStore.setState({ drawZ: e.target.value })} />
+            <label className="snap">{unitLabel('Height, ft')}
+              <input aria-label={unitLabel('Height, ft')} size={4} inputMode="decimal" placeholder="auto" value={drawZ} onChange={(e) => useStore.setState({ drawZ: e.target.value })} />
             </label>
           </>
         )}
@@ -429,7 +445,17 @@ const Drawing = memo(function Drawing({ project: P, c, k, sel }: { project: Proj
         <rect key={r.id} data-k="room" data-id={r.id} x={r.x} y={r.y} width={r.w} height={r.h} fill="var(--soft)" fillOpacity={bg ? 0.2 : 0.7} stroke={isSel('room', r.id) ? 'var(--duct)' : 'var(--mut)'} strokeWidth={(isSel('room', r.id) ? 4 : 2) / k} />
       ))}
       <rect x={0} y={0} width={s.length} height={s.width} fill="none" stroke="var(--ink)" strokeWidth={4 / k} pointerEvents="none" />
-      {P.openings.map((o) => (
+      {P.openings.filter((o) => o.kind === 'floor').map((o) => {
+        const w = o.width, h = o.height ?? 2, on = isSel('opening', o.id);
+        return (
+          <g key={o.id} data-k="opening" data-id={o.id} data-testid="hole">
+            <rect x={o.x - w / 2} y={o.y - h / 2} width={w} height={h} fill="var(--sheet)" stroke={on ? 'var(--duct)' : 'var(--ink)'} strokeWidth={(on ? 3 : 1.5) / k} strokeDasharray={`${5 / k} ${3 / k}`} />
+            <path d={`M${o.x - w / 2} ${o.y - h / 2}l${w} ${h}m0 ${-h}l${-w} ${h}`} stroke="var(--mut)" strokeWidth={1 / k} />
+            {k >= 6 && <Label x={o.x} y={o.y + h / 2 + fs * 1.2} fs={fs} k={k}>{o.name || 'Floor hole'}</Label>}
+          </g>
+        );
+      })}
+      {P.openings.filter((o) => o.kind !== 'floor').map((o) => (
         <g key={o.id} data-k="opening" data-id={o.id}>
           <path d={o.vertical ? `M${o.x} ${o.y - o.width / 2}v${o.width}` : `M${o.x - o.width / 2} ${o.y}h${o.width}`} stroke={isSel('opening', o.id) ? 'var(--duct)' : 'var(--sheet)'} strokeWidth={7 / k} />
           {o.kind && (() => {
@@ -438,6 +464,7 @@ const Drawing = memo(function Drawing({ project: P, c, k, sel }: { project: Proj
             const turn = o.vertical ? `matrix(0 1 ${into} 0 ${o.x} ${o.y})` : `matrix(1 0 0 ${into} ${o.x} ${o.y})`;
             const d = o.kind === 'door' ? `M${-half} 0v${o.width}A${o.width} ${o.width} 0 0 0 ${half} 0`
               : o.kind === 'window' ? `M${-half} -0.2h${o.width}v0.4h${-o.width}z M${-half} 0h${o.width}`
+              : o.kind === 'louver' ? `M${-half} -0.3h${o.width}v0.6h${-o.width}z` + Array.from({ length: Math.max(2, Math.round(o.width * 2)) }, (_, i) => `M${-half + (i + 0.5) / 2} -0.3l0.3 0.6`).join('')
               : `M${-half} 0v1h${o.width}v-1`;
             return <path d={d} transform={turn} fill="none" stroke={ink} strokeWidth={1.5 / k} strokeDasharray={o.kind === 'overhead' ? `${5 / k} ${4 / k}` : undefined} />;
           })()}
@@ -450,7 +477,7 @@ const Drawing = memo(function Drawing({ project: P, c, k, sel }: { project: Proj
         const col = on ? 'var(--ink)' : bad || e.v > s.maxVelocity * 1.02 ? 'var(--fan)' : 'var(--duct)';
         return (
           <g key={i} data-k="duct" data-id={e.duct}>
-            <path d={pth(e.poly)} fill={bad ? 'var(--sheet)' : 'var(--fill)'} stroke={col} strokeWidth={on ? 3 / k : lw} strokeDasharray={bad ? `${5 / k}` : undefined} />
+            <path d={pth(e.poly)} fill={bad ? 'var(--sheet)' : 'var(--fill)'} stroke={col} strokeWidth={on ? 3 / k : lw} strokeDasharray={bad ? `${5 / k}` : e.flex ? `${2 / k} ${2 / k}` : undefined} data-flex={e.flex ? 1 : undefined} />
             <path d={`M${e.a.x} ${e.a.y}L${e.b.x} ${e.b.y}`} stroke="transparent" strokeWidth={22 / k} />
           </g>
         );
@@ -458,7 +485,7 @@ const Drawing = memo(function Drawing({ project: P, c, k, sel }: { project: Proj
       {c.shapes.map((q, i) => (
         <path key={i} data-f={q.f} d={pth(q.p)} fill={q.f && sel?.kind === 'fitting' && sel.id === q.f ? 'var(--duct)' : 'var(--fit)'} stroke="var(--duct)" strokeWidth={lw} style={q.f ? { cursor: 'pointer' } : undefined} />
       ))}
-      {c.risers.map((v, i) => (
+      {c.risers.filter((v) => !v.boot).map((v, i) => (
         <g key={'r' + i} pointerEvents="none">
           <circle cx={v.x} cy={v.y} r={Math.max(v.s.w / 24, 6 / k)} fill="none" stroke="var(--ink)" strokeWidth={1.5 / k} />
           {(k >= 8 || isSel('duct', v.duct)) && <Label x={v.x + Math.max(v.s.w / 24, 1, 9 / k) + 5 / k} y={v.y + fs * 0.35} fs={fs} k={k} textAnchor="start">{(v.z1 > v.z0 ? 'Up ' : 'Down ') + feet(Math.abs(v.z1 - v.z0))}</Label>}
@@ -493,6 +520,12 @@ const Drawing = memo(function Drawing({ project: P, c, k, sel }: { project: Proj
                 <rect data-testid="face" x={o.x - w / 2} y={o.y - d / 2} width={w} height={d} fill="var(--sheet)" stroke={edge} strokeWidth={thick} />
                 <path d={`M${o.x - w / 2} ${o.y - d / 2}l${w} ${d}m0 ${-d}l${-w} ${d}`} stroke={col} strokeWidth={lw} />
               </>
+            ) : o.type === 'damper' ? (
+              <g data-testid="damper">
+                <rect x={o.x - z / 2} y={o.y - z / 2} width={z} height={z} fill="var(--sheet)" stroke={h ? 'var(--ink)' : 'var(--fan)'} strokeWidth={thick} />
+                <path d={`M${o.x - z / 2} ${o.y + z / 2}L${o.x + z / 2} ${o.y - z / 2}`} stroke="var(--fan)" strokeWidth={2 / k} />
+                {k >= 5 && <Label x={o.x} y={o.y + fs * 0.35} fs={fs * 0.7} k={k}>FD</Label>}
+              </g>
             ) : o.type === 'fan' ? (
               <>
                 <circle cx={o.x} cy={o.y} r={z / 2} fill="var(--sheet)" stroke={col} strokeWidth={(h ? 4 : 2) / k} />
@@ -519,8 +552,32 @@ const Drawing = memo(function Drawing({ project: P, c, k, sel }: { project: Proj
         const b = dustBin(i, i.z ?? c.E.find((e) => e.from.x === i.x && e.from.y === i.y)?.z ?? s.ductElevation, P);
         return b && (
           <g key={'bin' + i.id} data-testid="bin" pointerEvents="none">
-            <circle cx={b.x} cy={b.y} r={b.d / 2} fill={b.under ? 'none' : 'var(--sheet)'} stroke={b.under ? 'var(--on)' : 'var(--duct)'} strokeWidth={lw} strokeDasharray={b.under ? `${4 / k}` : undefined} />
+            {b.apart && <path d={`M${i.x} ${i.y}L${b.x} ${b.y}`} stroke="var(--mut)" strokeWidth={1 / k} strokeDasharray={`${3 / k}`} />}
+            <circle cx={b.x} cy={b.y} r={b.d / 2} fill={b.under ? 'none' : 'var(--sheet)'} stroke={b.clear ? (b.under ? 'var(--on)' : 'var(--duct)') : 'var(--fan)'} strokeWidth={lw} strokeDasharray={b.under ? `${4 / k}` : undefined} />
             {!b.under && <Label x={b.x} y={b.y + b.d / 2 + fs * 1.2} fs={fs} k={k}>Bin</Label>}
+          </g>
+        );
+      })}
+      {c.louvers.map((l, i) => {
+        /* air in or out at the wall: the arrow points the way it goes */
+        const inward = { x: l.n.x <= 0.5 ? 1 : l.n.x >= s.length - 0.5 ? -1 : 0, y: l.n.y <= 0.5 ? 1 : l.n.y >= s.width - 0.5 ? -1 : 0 };
+        const g = l.flow === 'in' ? inward : { x: -inward.x, y: -inward.y }, a = Math.atan2(g.y, g.x) * (180 / Math.PI), z = Math.max(1.5, 16 / k);
+        return <path key={'lv' + i} data-testid="louver-flow" pointerEvents="none" transform={`rotate(${a} ${l.n.x} ${l.n.y})`} d={`M${l.n.x - z / 2} ${l.n.y}h${z}m${-z * 0.35} ${-z * 0.35}l${z * 0.35} ${z * 0.35}l${-z * 0.35} ${z * 0.35}`} fill="none" stroke="var(--on)" strokeWidth={2.5 / k} />;
+      })}
+      {P.items.filter((i) => i.type === 'out' && i.face && i.face !== 'end').map((i) => {
+        const e = c.E.find((x) => x.end.x === i.x && x.end.y === i.y), u = e ? { x: e.end.x - e.from.x, y: e.end.y - e.from.y } : { x: 1, y: 0 }, n = Math.hypot(u.x, u.y) || 1;
+        const v = i.face === 'left' ? { x: u.y / n, y: -u.x / n } : i.face === 'right' ? { x: -u.y / n, y: u.x / n } : null, z = Math.max(1.5, 16 / k);
+        if (!v) return <Label key={'face' + i.id} x={i.x} y={i.y - Math.max(1, 12 / k)} fs={fs * 0.8} k={k}>{i.face === 'up' ? 'Blows up' : 'Blows down'}</Label>;
+        const a = Math.atan2(v.y, v.x) * (180 / Math.PI);
+        return <path key={'face' + i.id} data-testid="face-way" pointerEvents="none" transform={`rotate(${a} ${i.x} ${i.y})`} d={`M${i.x} ${i.y}h${z}m${-z * 0.35} ${-z * 0.35}l${z * 0.35} ${z * 0.35}l${-z * 0.35} ${z * 0.35}`} fill="none" stroke="var(--on)" strokeWidth={2.5 / k} />;
+      })}
+      {P.extraFittings.filter((q) => q.at).map((q) => {
+        /* a fitting made in Fittings, shown where it was put: its size across, its name beside it */
+        const a = q.at!, across = (q.par.D ?? q.par.W ?? q.par.A ?? 12) / 12, long = (q.par.L ?? q.par.H ?? q.par.D ?? 12) / 12, on = isSel('extra', q.id);
+        return (
+          <g key={q.id} data-k="extra" data-id={q.id} data-testid="placed-fit" transform={`rotate(${a.turn ?? 0} ${a.x} ${a.y})`}>
+            <rect x={a.x - long / 2} y={a.y - across / 2} width={Math.max(long, 6 / k)} height={Math.max(across, 6 / k)} fill="var(--fit)" stroke={on ? 'var(--ink)' : 'var(--duct)'} strokeWidth={(on ? 3 : 1.5) / k} />
+            <Label x={a.x} y={a.y - across / 2 - fs * 0.5} fs={fs * 0.85} k={k}>{q.name || 'Fitting'}</Label>
           </g>
         );
       })}
@@ -551,7 +608,7 @@ const Drawing = memo(function Drawing({ project: P, c, k, sel }: { project: Proj
         const way = o.type === 'fan' ? blows(P, o).y : 0, under = way > 0 ? z * 0.95 : 0, over = way < 0 ? z * 0.95 : 0;
         return (
           <g key={o.id}>
-            {(k >= 8 || o.type !== 'out' || isSel('item', o.id)) && <Label x={o.x} y={o.y + z / 2 + under + fs * 1.25} fs={fs} k={k}>{whole(o.cfm) + ' CFM'}</Label>}
+            {o.type !== 'damper' && (k >= 8 || o.type !== 'out' || isSel('item', o.id)) && <Label x={o.x} y={o.y + z / 2 + under + fs * 1.25} fs={fs} k={k}>{whole(o.cfm) + ' CFM'}</Label>}
             {o.name && <Label x={o.x} y={o.y - z / 2 - over - fs * 0.5} fs={fs} k={k}>{o.name}</Label>}
           </g>
         );

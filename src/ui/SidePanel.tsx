@@ -2,10 +2,11 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { calcOf } from './calcOf';
 import { reversed } from '../core/calc';
 import { remove, setLength, splitAir } from '../core/edit';
-import { feet, parseFeet, whole } from '../core/format';
+import { inInches, feet, parseFeet, whole } from '../core/format';
 import { roomAir } from '../core/report';
 import { parseSize } from '../core/sizing';
-import { BINS, dustBin, ITEM_NAME, MACHINES, OPENINGS, itemName, openingRise, ROOM_USES, type Duct, type Item, type Opening, type Project, type Room } from '../core/types';
+import { BINS, dustBin, FACES, FACE_NAME, ITEM_NAME, MACHINES, OPENINGS, itemName, openingRise, ROOM_USES, type Duct, type ExtraFitting, type Item, type Opening, type Project, type Room } from '../core/types';
+import { TY } from '../core/fittings';
 import { useStore, type Selection } from '../state/store';
 import { Field } from './Field';
 import { Icon } from './Icon';
@@ -39,6 +40,7 @@ export function selectedName(project: Project, sel: Selection): string | null {
   if (sel.kind === 'fitting') return sel.id in calcOf(project).F ? 'fitting' : null;
   if (sel.kind === 'item') { const i = project.items.find((x) => x.id === sel.id); return i ? itemName(project.settings, i.type).toLowerCase() : null; }
   if (sel.kind === 'room') return project.rooms.some((x) => x.id === sel.id) ? 'room' : null;
+  if (sel.kind === 'extra') { const o = project.extraFittings.find((x) => x.id === sel.id); return o ? 'fitting' : null; }
   if (sel.kind === 'opening') { const o = project.openings.find((x) => x.id === sel.id); return o ? (o.kind ? OPENINGS[o.kind].label.toLowerCase() : 'wall opening') : null; }
   return project.ducts.some((x) => x.id === sel.id) ? 'duct' : null;
 }
@@ -48,7 +50,7 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
   /* the collector whose bin was set to Other size, so the choice stays shown while its numbers match a standard bin */
   const [binPick, setBinPick] = useState<string | null>(null);
   const project = useStore((s) => s.project)!;
-  const picked = useStore((s) => s.sel), sel = selection ? picked : null;
+  const picked = useStore((s) => s.sel), sel = selection ? picked : null, tool = useStore((s) => s.tool), placeFit = useStore((s) => s.placeFit);
   const { preview, commit } = useStore.getState();
   const c = useMemo(() => calcOf(project), [project]);
 
@@ -71,7 +73,7 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
     return <Field label={label} value={(o[k] as string) ?? ''} placeholder={placeholder} check={check} onPreview={(v) => preview(change(v))} onCommit={(v) => commit(change(v))} />;
   };
   /* a height or number that can be left blank to use the usual value */
-  const optional = <T extends { id: string }>(list: ListKey, o: T, k: keyof T & string, label: string, placeholder: string, max = 60, min = k === 'ceiling' ? 1 : 0) => {
+  const optional = <T extends { id: string }>(list: ListKey, o: T, k: keyof T & string, label: string, placeholder: string, max = 60, min = k === 'ceiling' ? 1 : k === 'z' || k === 'z2' ? -20 : 0) => {
     const change = (v: string) => patch<T>(list, o.id, { [k]: v.trim() === '' ? undefined : +v } as Partial<T>);
     /* never a value the project file would refuse when it is opened again */
     const check = (v: string) => (v.trim() === '' || (isFinite(+v) && +v >= min && +v <= max) ? null : `A number from ${min} to ${max}, or blank`);
@@ -112,8 +114,25 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
             </select>
           </label>
         )}
-        {num<Item>('items', o, 'cfm', dust && o.type === 'unit' ? 'Rated airflow, CFM' : 'Airflow, CFM')}
-        {o.type !== 'fan' && str<Item>('items', o, 'open', dust ? (o.type === 'unit' ? 'Collector inlet, in (6 or 8)' : 'Port size on the machine, in (4)') : o.type === 'unit' ? 'Unit opening, in (14 or 20x12)' : 'Outlet size, in (24x12 or 14)', 'Same as the duct', sizeCheck)}
+        {o.type === 'damper' && (() => {
+          const d = c.dampers.find((x) => x.n.x === o.x && x.n.y === o.y);
+          return (
+            <>
+              <p className={d && !d.ok ? 'bad' : 'mut'}>{!d ? 'Put it on a duct: tap a straight duct with the Fire damper tool.' : d.ok ? `${d.f}, with a 16" sleeve. It goes on the list, and its 16" comes off the straight duct.` : 'A fire damper goes in a straight piece of duct, not at a bend, branch or hose. Move it along the duct.'}</p>
+              <p className="mut">Check the rating, the sleeve, the access door and the fusible link with the fire code and the damper maker.</p>
+            </>
+          );
+        })()}
+        {o.type !== 'damper' && num<Item>('items', o, 'cfm', dust && o.type === 'unit' ? 'Rated airflow, CFM' : o.type === 'fan' && c.N[o.x + ',' + o.y]?.fan ? 'Airflow, CFM (the grilles on its duct should add up to this)' : 'Airflow, CFM')}
+        {o.type === 'out' && (
+          <label className="field">Air leaves
+            <select value={o.face ?? 'end'} onChange={(e) => commit(patch<Item>('items', o.id, { face: e.target.value === 'end' ? undefined : (e.target.value as Item['face']) }))}>
+              {FACES.map((f) => <option key={f} value={f}>{FACE_NAME[f]}</option>)}
+            </select>
+          </label>
+        )}
+        {o.type === 'out' && o.face && o.face !== 'end' && <p className="mut">At the end of a run this adds an elbow to turn the air that way. On the side of a run, the opening is cut in that side.</p>}
+        {o.type !== 'fan' && o.type !== 'damper' && str<Item>('items', o, 'open', dust ? (o.type === 'unit' ? 'Collector inlet, in (6 or 8)' : 'Port size on the machine, in (4)') : o.type === 'unit' ? 'Unit opening, in (14 or 20x12)' : 'Outlet size, in (24x12 or 14)', 'Same as the duct', sizeCheck)}
         {o.type === 'unit' && (
           <>
             <h3>{dust ? 'Collector' : 'Unit'} size</h3>
@@ -123,6 +142,8 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
               {optional<Item>('items', o, 'h', 'Height, ft', '4', 100, 0.5)}
             </div>
             <p className="mut">Width runs left to right on the plan, depth top to bottom. Ducts can join any side; each one starts at the side it leaves by.</p>
+            <label className="check"><input type="checkbox" checked={!!o.top} onChange={(e) => commit(patch<Item>('items', o.id, { top: e.target.checked || undefined }))} /> Duct leaves the top of the box</label>
+            {o.top && <p className="mut">The pipe goes straight up out of the top, and one elbow turns it along the duct. The box stands on the floor unless you give it a height.</p>}
             {dust && (
               <>
                 <label className="field">Dust bin
@@ -142,7 +163,13 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
                     {optional<Item>('items', o, 'binH', 'Bin tall, in', '30', 240, 4)}
                   </div>
                 )}
-                {(() => { const b = binAt(o); return b && <p className={b.clear ? 'mut' : 'bad'}>{b.under ? 'It stands on the floor under the collector, with 3" over it for the lid.' : b.clear ? 'No room under the collector at this height, so it stands on the floor beside it, on a side no duct leaves by.' : 'No room under the collector, and no free side inside the building. Move the collector or raise it.'}</p>; })()}
+                {(() => { const b = binAt(o); return b && <p className={b.clear ? 'mut' : 'bad'}>{b.apart ? (b.clear ? 'It stands where you put it, apart from the collector.' : 'It is put on top of the collector. Put it somewhere else.') : b.under ? 'It stands on the floor under the collector, with 3" over it for the lid.' : b.clear ? 'No room under the collector at this height, so it stands on the floor beside it, on a side no duct leaves by.' : 'No room under the collector, and no free side inside the building. Move the collector or raise it.'}</p>; })()}
+                {binAt(o) && (
+                  <p>
+                    <button onClick={() => useStore.setState({ tool: 'bin', binFor: o.id, sel: null })}>Put the bin somewhere else</button>
+                    {o.binX !== undefined && <button onClick={() => commit(patch<Item>('items', o.id, { binX: undefined, binY: undefined }))}>Put it back by the collector</button>}
+                  </p>
+                )}
               </>
             )}
             {str<Item>('items', o, 'out', dust ? 'Collector outlet, in (6 or 8)' : 'Fresh air intake, in (14 or 20x12)', 'Same as the duct', sizeCheck)}
@@ -156,6 +183,11 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
           <>
             {str<Item>('items', o, 'open', 'Inlet opening, in (24x24 or 18)', 'Not set', sizeCheck)}
             {str<Item>('items', o, 'out', 'Outlet opening, in (24x24 or 18)', 'Not set', sizeCheck)}
+            <p>
+              <button onClick={() => useStore.setState({ tool: 'duct', sel: null, drawSecond: false })}>Draw duct from the fan to the grilles</button>
+              <button onClick={() => useStore.setState({ tool: 'duct', sel: null, drawSecond: true })}>Draw duct from the fan's outlet</button>
+            </p>
+            <p className="mut">Put outlets at the far ends for the grilles it pulls from. End its outlet duct at a wall, or at a louver (Door, window, louver tool), to blow the air outside.</p>
           </>
         )}
         {o.type !== 'out' && !dust && (
@@ -180,7 +212,7 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
             <p><button onClick={() => commit({ ...project, items: project.items.map((i) => { if (i.type !== 'out') return i; const n = { ...i, open: o.open }; if (!o.open) delete n.open; return n; }) })}>Use this size for all outlets</button></p>
           </>
         )}
-        {optional<Item>('items', o, 'z', o.type === 'unit' ? (dust ? 'Inlet height (centre), ft' : 'Connection height (centre), ft') : 'Height above floor, ft', o.type === 'fan' ? 'Near the top of the wall' : 'Same as the duct')}
+        {o.type !== 'damper' && optional<Item>('items', o, 'z', o.type === 'unit' ? (dust ? 'Inlet height (centre), ft' : 'Connection height (centre), ft') : 'Height above floor, ft', o.type === 'fan' ? 'Near the top of the wall' : 'Same as the duct')}
         {o.type === 'out' && (
           <p><button onClick={() => commit({ ...project, items: project.items.map((i) => { if (i.type !== 'out') return i; const n = { ...i, z: o.z }; if (o.z === undefined) delete n.z; return n; }) })}>Use this height for all {dust ? 'machines' : 'outlets'}</button></p>
         )}
@@ -235,9 +267,30 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
             {Object.entries(OPENINGS).map(([k, v]) => <option key={k} value={k}>{v.label}</option>)}
           </select>
         </label>
+        {o.kind === 'floor' ? (
+          <>
+            {num<Opening>('openings', o, 'width', 'Across (left to right), ft', 0.1)}
+            {optional<Opening>('openings', o, 'height', 'Front to back, ft', '2')}
+            <p className="mut">For duct that goes down through the floor: give that duct a height below 0 (under the floor). Cut on site.</p>
+            {str<Opening>('openings', o, 'name', 'Name', 'Optional')}
+            {delButton}
+          </>
+        ) : <>
         {num<Opening>('openings', o, 'width', 'Width, ft', 0.5)}
         {optional<Opening>('openings', o, 'height', 'Height, ft', String(openingRise(o).height))}
         {optional<Opening>('openings', o, 'sill', 'Bottom above floor, ft', String(openingRise(o).sill))}
+        {o.kind === 'louver' && (
+          <>
+            <label className="field">Air through it
+              <select value={o.flow ?? ''} onChange={(e) => commit(patch<Opening>('openings', o.id, { flow: (e.target.value || undefined) as Opening['flow'] }))}>
+                <option value="">Worked out from the duct</option>
+                <option value="in">In from outside</option>
+                <option value="out">Out to outside</option>
+              </select>
+            </label>
+            <p className="mut">End a duct on it: air goes in or out there, and it goes on the list as a wall louver or wall cap instead of an end cap.</p>
+          </>
+        )}
         <label className="field">Wall
           <select value={wallOf(project, o)} onChange={(e) => commit(patch<Opening>('openings', o.id, onSide(project, o, e.target.value as Side, fromCorner(o))))}>
             <option value="top">Top of the plan</option><option value="bottom">Bottom of the plan</option><option value="left">Left of the plan</option><option value="right">Right of the plan</option>
@@ -247,6 +300,44 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
           onPreview={(v) => preview(patch<Opening>('openings', o.id, onSide(project, o, wallOf(project, o), +v)))} onCommit={(v) => commit(patch<Opening>('openings', o.id, onSide(project, o, wallOf(project, o), +v)))} />
         {str<Opening>('openings', o, 'name', 'Name', 'Optional')}
         {delButton}
+        </>}
+      </Panel>
+    );
+  }
+  if (sel?.kind === 'extra') {
+    const o = project.extraFittings.find((x) => x.id === sel.id);
+    if (o) {
+      const at = o.at ?? { x: 0, y: 0 }, set = (change: Partial<NonNullable<ExtraFitting['at']>>) => ({ ...project, extraFittings: project.extraFittings.map((q) => (q.id === o.id ? { ...q, at: { ...at, ...change } } : q)) });
+      return (
+        <Panel key={o.id} onClose={onClose} title={o.name || TY[o.type]?.n || 'Fitting'}>
+          <p className="mut">{TY[o.type]?.n}, made in Fittings. It is on the list {o.qty} time{o.qty === 1 ? '' : 's'}; showing it here does not add one.</p>
+          <Field label="Turn, degrees" type="number" value={at.turn ?? 0} onCommit={(v) => commit(set({ turn: +v || undefined }))} />
+          <Field label="Height above floor, ft" value={at.z ?? ''} placeholder={String(project.settings.ductElevation)} check={(v) => (v.trim() === '' || (isFinite(+v) && +v >= -20 && +v <= 60) ? null : 'A number from -20 to 60, or blank')} onCommit={(v) => commit(set({ z: v.trim() === '' ? undefined : +v }))} />
+          <p>
+            <button className="go" onClick={() => { useStore.setState({ current: { src: 'extra', id: o.id } }); location.hash = `#/p/${project.id}/fittings`; }}>Open pattern, notes and connection</button>
+            <button onClick={() => useStore.setState({ tool: 'fit', placeFit: o.id, sel: null })}>Move it</button>
+          </p>
+          <button className="danger" onClick={() => { commit(remove(project, sel)); useStore.setState({ sel: null }); }}>Take it off the plan</button>
+        </Panel>
+      );
+    }
+  }
+  if (tool === 'fit') {
+    return (
+      <Panel title="Put a fitting on the plan" onClose={onClose}>
+        {project.extraFittings.length ? (
+          <>
+            <p className="mut">Pick one, then tap the plan where it goes.</p>
+            <ul className="shelf">
+              {project.extraFittings.map((q, i) => (
+                <li key={q.id}>
+                  <button aria-pressed={placeFit === q.id} data-testid="shelf-fit" onClick={() => useStore.setState({ placeFit: q.id })}>{q.name || TY[q.type]?.n + ' ' + (i + 1)}{q.at ? ' (on the plan)' : ''}</button>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : <p className="mut">No fittings made yet.</p>}
+        <button className="go" onClick={() => { useStore.setState({ current: { src: 'new' } }); location.hash = `#/p/${project.id}/fittings`; }}>Make a new fitting in Fittings</button>
       </Panel>
     );
   }
@@ -255,7 +346,7 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
     if (o) return (
       <Panel key={o.id} onClose={onClose} title="Duct">
         <table><tbody>
-          {c.E.filter((e) => e.duct === o.id).map((e, i) => <tr key={i}><td>{e.s.t}, {+e.len.toFixed(1)} ft</td><td>{whole(e.q)} CFM<br />{whole(e.v)} ft/min</td></tr>)}
+          {c.E.filter((e) => e.duct === o.id).map((e, i) => <tr key={i}><td>{e.s.t}, {feet(Math.hypot(e.len, e.z1 - e.z))}</td><td>{whole(e.q)} CFM<br />{whole(e.v)} ft/min</td></tr>)}
         </tbody></table>
         {project.settings.system !== 'dust' && <label className="field">Shape
           <select value={o.shape ?? ''} onChange={(e) => commit(patch<Duct>('ducts', o.id, { shape: (e.target.value || undefined) as Duct['shape'] }))}>
@@ -264,8 +355,12 @@ export function SidePanel({ selection, onClose }: { selection: boolean; onClose:
         </label>}
         {str<Duct>('ducts', o, 'size', 'Force a size, in (14 or 20x12)', 'Automatic', sizeCheck)}
         {optional<Duct>('ducts', o, 'z', 'Height to duct centre, ft', `${project.settings.ductElevation} (from Settings)`)}
-        <Field label="Length, ft (moves the free end)" value={feet(Math.hypot(o.x2 - o.x1, o.y2 - o.y1))}
-          check={(v) => { const n = parseFeet(v); if (n === null || n < 0.5) return "Type like 12.5 or 12' 6"; const r = setLength(project, o.id, n); return typeof r === 'string' ? r : null; }}
+        {optional<Duct>('ducts', o, 'z2', 'Height at the far end, ft (slopes the duct)', 'Level')}
+        {o.z2 !== undefined && (() => { const rise = o.z2 - (o.z ?? project.settings.ductElevation), run = Math.hypot(o.x2 - o.x1, o.y2 - o.y1); return <p className="mut">{rise ? `${rise < 0 ? 'Down' : 'Up'} ${Math.abs(Math.round((Math.atan2(rise, run) * 180) / Math.PI))}° over its length. An elbow goes where the slope starts or stops on a straight run.` : 'Level.'}</p>; })()}
+        <label className="check"><input type="checkbox" checked={!!o.flex} onChange={(e) => commit(patch<Duct>('ducts', o.id, { flex: e.target.checked || undefined }))} /> Flex hose</label>
+        {o.flex && <p className="mut">Listed as hose by the foot with a clamp at each end, no elbows where it bends. It loses about {project.settings.system === 'dust' ? 'three' : 'two'} times as much as smooth pipe: keep it short.</p>}
+        <Field label="Length (moves the free end)" value={feet(Math.hypot(o.x2 - o.x1, o.y2 - o.y1))}
+          check={(v) => { const n = parseFeet(v); if (n === null || n < 0.5) return inInches() ? 'Type like 150 or 150 1/2' : "Type like 12.5 or 12' 6"; const r = setLength(project, o.id, n); return typeof r === 'string' ? r : null; }}
           onCommit={(v) => { const r = setLength(project, o.id, parseFeet(v)!); if (typeof r !== 'string') commit(r); }} />
         <p className="mut">Or, in 2D, drag an end circle.</p>
         {delButton}
