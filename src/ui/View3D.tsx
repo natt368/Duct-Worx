@@ -7,7 +7,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { blows, faceOf, heading } from '../core/calc';
 import { addDucts, addOpening, connect, inBuilding, move, quant, newRun, placeItem, snapPoint, straighten } from '../core/edit';
-import { unitLabel, feet, whole } from '../core/format';
+import { inInches, unitLabel, feet, whole } from '../core/format';
 import { SnapToggle } from './SnapToggle';
 import { OpeningPick } from './OpeningPick';
 import { DrawSide, drawHeight, sideNames } from './DrawSide';
@@ -366,7 +366,8 @@ export default function View3D({ onLost }: { onLost: () => void }) {
   useEffect(() => { setStart(null); setSaid(''); }, [tool]);
   const done = (sel: Selection = null) => { setStart(null); setSaid(''); useStore.setState({ tool: 'select', sel }); };
   const targets = useMemo<Spot[]>(() => [
-    ...project.items.filter((i) => i.type !== 'fan').map((i) => ({ x: i.x, y: i.y, z: heightOf(i), on: 'item' as const })),
+    /* a duct can run to a fan too, as in 2D */
+    ...project.items.map((i) => ({ x: i.x, y: i.y, z: heightOf(i), on: 'item' as const })),
     ...c.E.flatMap((e) => [e.a, e.b].map((q) => ({ x: q.x, y: q.y, z: e.z, on: 'duct' as const, duct: e.duct }))),
   ], [project, c]);
   const tap = (px: number, py: number) => {
@@ -567,7 +568,7 @@ export default function View3D({ onLost }: { onLost: () => void }) {
         )}
         {(tool === 'duct' || tool === 'unit' || tool === 'out' || tool === 'fan') && surface === 'height' && (
           <label className="snap">{unitLabel('Height, ft')}
-            <input aria-label={unitLabel('Height, ft')} size={4} inputMode="decimal" placeholder={tool === 'duct' ? String(s.ductElevation) : 'auto'} value={drawZ} onChange={(e) => useStore.setState({ drawZ: e.target.value })} />
+            <input aria-label={unitLabel('Height, ft')} size={4} inputMode="decimal" placeholder={tool === 'duct' ? String(inInches() ? Math.round(s.ductElevation * 12 * 100) / 100 : s.ductElevation) : 'auto'} value={drawZ} onChange={(e) => useStore.setState({ drawZ: e.target.value })} />
           </label>
         )}
         <div className="group" role="group" aria-label="View from">

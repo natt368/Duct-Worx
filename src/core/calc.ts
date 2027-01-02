@@ -184,6 +184,8 @@ export function calc(p0: Project): Calc {
     ducts: second.map((d) => ({ ...d, size: d.size ?? size[d.id] })),
     items: [
       ...fed.map((u) => ({ ...u, open: u.out })),
+      /* a fire damper can be on the intake or discharge duct too */
+      ...p.items.filter((i) => i.type === 'damper'),
       ...open.map((o, i) => ({ id: 'open' + i, type: 'out' as const, x: o.z.x, y: o.z.y, cfm: o.cfm, name: o.flow })),
     ],
   }, true, fanKeys);
@@ -279,8 +281,8 @@ function one(p: Project, second: boolean, fanKeys: Set<string>): Calc {
   for (let i = Q.length - 1; i >= 0; i--) {
     const n = Q[i];
     n.flows.push(...n.kids.flatMap((e) => e.flows));
-    /* with blast gates, a dust main only ever carries the machines that are running: allow for the biggest ones */
-    n.sum = dust ? [...n.flows].sort((a, b) => b - a).slice(0, set.running ?? 1).reduce((s, q) => s + q, 0) : n.own + n.kids.reduce((s, e) => s + e.q, 0);
+    /* with blast gates, a dust main only ever carries the machines that are running: allow for the biggest ones. An exhaust fan's grilles all pull at once */
+    n.sum = dust && !n.fan ? [...n.flows].sort((a, b) => b - a).slice(0, set.running ?? 1).reduce((s, q) => s + q, 0) : n.own + n.kids.reduce((s, e) => s + e.q, 0);
     if (n.inn) { n.inn.q = n.sum; n.inn.flows = n.flows; }
   }
   /* a dust branch to one machine matches that machine's port; anything else is sized to keep chips moving */
@@ -293,7 +295,8 @@ function one(p: Project, second: boolean, fanKeys: Set<string>): Calc {
   };
   for (const e of E) {
     const o = p.ducts[e.di];
-    e.s = (o.size && parseSize(o.size)) || (dust && !second && e.q ? dustFor(e.q, e.flows, portPast(e.to)) : sizeFor(e.q, o.shape ? { ...set, shape: o.shape } : set));
+    /* an exhaust fan's duct is general exhaust, sized like makeup air duct, not to carry chips */
+    e.s = (o.size && parseSize(o.size)) || (dust && !second && e.q && !e.to?.fan ? dustFor(e.q, e.flows, portPast(e.to)) : sizeFor(e.q, o.shape ? { ...set, shape: o.shape } : set));
     e.v = e.q / e.s.area;
   }
 
@@ -429,7 +432,9 @@ function one(p: Project, second: boolean, fanKeys: Set<string>): Calc {
     const par = n.par!;
     /* a hose bends by itself: no elbow, and no elbow loss beyond the hose's own */
     const turn = par.inn && bend(par.inn, e) > STRAIGHT && !differs(par.inn.z1, e.z) && !par.inn.flex && !e.flex, u = dir(e);
-    e.kt = turn ? (par.kids.length > 1 ? LOSS.branch : LOSS.elbow) : 0;
+    /* an elbow where the run starts or stops sloping loses like any other elbow */
+    const tilted = !turn && par.inn && par.kids.length === 1 && !differs(par.inn.z1, e.z) && !par.inn.flex && !e.flex && !damperAt.has(key(par)) && Math.abs(tilt(e) - tilt(par.inn)) > STRAIGHT;
+    e.kt = turn ? (par.kids.length > 1 ? LOSS.branch : LOSS.elbow) : tilted ? LOSS.elbow : 0;
     n.dp = par.dp + e.loss + (long(e) * rough(e) * friction(e.q, e.s.de)) / 100 + e.kt * velocityPressure(e.v);
     /* a fire damper: a sleeve on a straight duct, the same size through */
     if (damperAt.has(key(n))) {
@@ -448,7 +453,7 @@ function one(p: Project, second: boolean, fanKeys: Set<string>): Calc {
     let drop = 0, fall: Riser | undefined, placed = false;
     const dz = n.out ? itemZ[key(n)] : undefined;
     if (dz !== undefined && differs(dz, e.z1)) {
-      const own = !k.length ? e.s : dust ? dustFor(n.own, [n.own]) : sizeFor(n.own, set);
+      const own = !k.length ? e.s : dust && !n.fan ? dustFor(n.own, [n.own]) : sizeFor(n.own, set);
       /* the main carries on level and straight past the drop: the drop leaves the bottom of it with no elbow */
       const level = (c: Edge) => !differs(c.z, e.z1) && bend(e, c) <= (k.length === 1 ? STRAIGHT : 15);
       const on = k.find(level), h = Math.abs(dz - e.z1), sgn = Math.sign(dz - e.z1) || -1;
@@ -517,7 +522,8 @@ function one(p: Project, second: boolean, fanKeys: Set<string>): Calc {
       louvers.push({ n: { x: n.x, y: n.y }, s: e.s, flow, duct: e.duct });
       drop += LOSS.louver * velocityPressure(e.v);
     }
-    if (n.out && !n.loose) { worst = Math.max(worst, n.dp + drop); drops.push({ n, drop }); }
+    /* the worst pressure is the unit's or collector's: an exhaust fan's grilles are on another fan */
+    if (n.out && !n.loose && !n.fan) { worst = Math.max(worst, n.dp + drop); drops.push({ n, drop }); }
     if (placed) continue;
     if (n.out && !n.loose && !dust && k.some((c) => bend(e, c) <= 15 && !differs(c.z, e.z1)) && !(dz !== undefined && differs(dz, e.z1))) add(`Outlet opening in the side of the duct, ${(open[key(n)] ?? sizeFor(n.own, set)).t} (cut on site)`);
     /* ducts leaving at another height climb or fall here */
@@ -531,8 +537,8 @@ function one(p: Project, second: boolean, fanKeys: Set<string>): Calc {
     if (!k.length) {
       const lv = !n.out && !n.loose ? p.openings.find((q) => q.kind === 'louver' && louverAt(n) !== undefined && Math.hypot(q.x - n.x, q.y - n.y) <= q.width / 2 + 0.5) : undefined;
       if (lv) {
-        /* a duct ended at a louver: open to outside, not capped */
-        const flow = lv.flow ?? (n.fan ? 'in' : 'out');
+        /* a duct ended at a louver: open to outside, not capped. A fan or a collector pulls air in there; a makeup unit blows it out */
+        const flow = lv.flow ?? (n.fan || dust ? 'in' : 'out');
         add(`Wall louver or wall cap, ${e.s.t} (air ${flow === 'in' ? 'in from' : 'out to'} outside)`);
         louvers.push({ n: { x: n.x, y: n.y }, s: e.s, flow, duct: e.duct });
       } else if (!n.out && !n.loose) { cap(e.s); stubs.push({ n: { x: n.x, y: n.y }, u, len: 0, s: e.s, z: e.z1, duct: e.duct, cap: true }); }
@@ -544,7 +550,7 @@ function one(p: Project, second: boolean, fanKeys: Set<string>): Calc {
         const rc = (s0.r ? q.par.R : q.par.T + (side ? s0.w : s0.h!) / 2) / 12;
         e.t1 = rc;
         drop += LOSS.elbow * velocityPressure(e.v);
-        worst = Math.max(worst, n.dp + drop);
+        if (!n.fan) worst = Math.max(worst, n.dp + drop);
         if (drops.length && drops[drops.length - 1].n === n) drops[drops.length - 1].drop = drop;
         if (side) {
           const v = f === 'left' ? { x: u.y, y: -u.x } : { x: -u.y, y: u.x };
@@ -707,7 +713,7 @@ function one(p: Project, second: boolean, fanKeys: Set<string>): Calc {
   /* a blast gate at every machine */
   if (dust && !second) for (const i of p.items) {
     const n = i.type === 'out' ? N[key(i)] : undefined;
-    if (n?.hit && n.inn) add(`Blast gate, ${(portPast(n) ?? n.inn.s).t}`);
+    if (n?.hit && n.inn && !n.fan) add(`Blast gate, ${(portPast(n) ?? n.inn.s).t}`);
   }
   for (const { c, e, rc } of climbs) {
     if (c) { c.t0 += rc; c.tr.forEach((t) => (t.at += rc)); }
