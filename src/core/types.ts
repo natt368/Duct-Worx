@@ -1,6 +1,6 @@
 /** Feet for the building, inches for duct, CFM for air, °C for temperature. */
 export type Shape = 'round' | 'rect';
-export type ItemType = 'unit' | 'out' | 'fan';
+export type ItemType = 'unit' | 'out' | 'fan' | 'damper';
 
 export interface Settings {
   length: number; width: number; wallHeight: number; shape: Shape; maxDuctHeight: number;
@@ -22,6 +22,8 @@ export interface Settings {
   running?: number; minBranch?: number; minMain?: number;
   /** length of a stock straight joint, ft; blank = 10 */
   joint?: number;
+  /** how lengths are shown and typed: blank = all in inches, 'ft' = feet and inches */
+  units?: 'ft';
 }
 export const ROOM_USES = ['shop', 'wash bay', 'office', 'storage', 'paint', 'other'] as const;
 export interface Room {
@@ -37,15 +39,25 @@ export const OPENINGS = {
   door: { label: 'Door', width: 3, height: 6.67, sill: 0 },
   overhead: { label: 'Overhead door', width: 10, height: 10, sill: 0 },
   window: { label: 'Window', width: 4, height: 3, sill: 3.5 },
+  louver: { label: 'Wall louver (duct through the wall)', width: 2, height: 2, sill: 11 },
+  floor: { label: 'Hole in the floor', width: 2, height: 2, sill: 0 },
 } as const;
 export type OpeningKind = keyof typeof OPENINGS;
-/** x,y is the middle of the opening, on its wall. No kind is a plain opening, as older files have. */
-export interface Opening { id: string; name: string; x: number; y: number; width: number; vertical: boolean; kind?: OpeningKind; height?: number; sill?: number }
+/**
+ * x,y is the middle of the opening, on its wall. No kind is a plain opening, as older files have.
+ * A hole in the floor sits anywhere: width is left to right on the plan and height is top to bottom, both ft.
+ * A wall louver lets air in or out where a duct meets the wall: `flow` says which; blank = worked out from the run.
+ */
+export interface Opening { id: string; name: string; x: number; y: number; width: number; vertical: boolean; kind?: OpeningKind; height?: number; sill?: number; flow?: 'in' | 'out' }
 /** How tall an opening is and how far off the floor. */
 export const openingRise = (o: Opening) => ({ height: o.height ?? (o.kind ? OPENINGS[o.kind].height : 8), sill: o.sill ?? (o.kind ? OPENINGS[o.kind].sill : 0) });
 export interface Duct { second?: true; id: string; x1: number; y1: number; x2: number; y2: number; size?: string; shape?: Shape;
   /** height of the duct centre above the floor, ft; blank = project setting */
-  z?: number }
+  z?: number;
+  /** height at the second end, ft, for a duct that slopes up or down; blank = level */
+  z2?: number;
+  /** flexible hose instead of sheet metal */
+  flex?: true }
 export interface Item { id: string; type: ItemType; x: number; y: number; cfm: number; name: string; open?: string;
   /** a collector or unit's housing, ft: across, front to back, and tall. Blank = 5, 5 and 4 */
   w?: number; d?: number; h?: number;
@@ -56,11 +68,22 @@ export interface Item { id: string; type: ItemType; x: number; y: number; cfm: n
   /** which way a unit or fan blows on the plan; blank = worked out from the duct or the nearest wall */
   dir?: Heading;
   /** a fan's discharge opening; `open` is its inlet */
-  out?: string }
+  out?: string;
+  /** a collector or unit with its duct on top of the box instead of the side */
+  top?: true;
+  /** where a collector's bin was put by hand, ft; blank = beside or under the collector */
+  binX?: number; binY?: number;
+  /** which way air leaves an outlet at the end of a run; blank = straight out the end */
+  face?: Face }
+export const FACES = ['end', 'left', 'right', 'up', 'down'] as const;
+export type Face = (typeof FACES)[number];
+export const FACE_NAME: Record<Face, string> = { end: 'Straight out the end', left: 'Out the left side', right: 'Out the right side', up: 'Out the top', down: 'Out the bottom' };
 export const HEADINGS = ['right', 'down', 'left', 'up', 'roof'] as const;
 export type Heading = (typeof HEADINGS)[number];
 export type Params = Record<string, number>;
-export interface ExtraFitting { id: string; type: string; name: string; qty: number; par: Params; note?: string; join?: Join }
+export interface ExtraFitting { id: string; type: string; name: string; qty: number; par: Params; note?: string; join?: Join;
+  /** where it is shown on the plan, ft, and which way it points, degrees; blank = not on the plan */
+  at?: { x: number; y: number; z?: number; turn?: number } }
 
 export interface Project {
   app: 'DUCT WORX';
@@ -86,8 +109,8 @@ export interface Project {
 /** A floor plan picture traced over. It sits with its top left corner at x, y (ft). */
 export interface Background { data: string; w: number; h: number; x: number; y: number; ftPerPx: number; fade: number }
 
-export const ITEM_NAME: Record<ItemType, string> = { unit: 'Makeup air unit', out: 'Air outlet', fan: 'Exhaust fan' };
-const DUST_NAME: Record<ItemType, string> = { unit: 'Dust collector', out: 'Machine', fan: 'Exhaust fan' };
+export const ITEM_NAME: Record<ItemType, string> = { unit: 'Makeup air unit', out: 'Air outlet', fan: 'Exhaust fan', damper: 'Fire damper' };
+const DUST_NAME: Record<ItemType, string> = { unit: 'Dust collector', out: 'Machine', fan: 'Exhaust fan', damper: 'Fire damper' };
 export const itemName = (s: Settings, t: ItemType): string => (s.system === 'dust' ? DUST_NAME : ITEM_NAME)[t];
 /** How a fitting is joined to the duct. Written on drawings and lists; it does not change any cut size. */
 export const JOIN_GROUPS = {
@@ -110,7 +133,9 @@ export const WEIGHT_PER_FT2: Record<number, number> = { 26: 0.906, 24: 1.156, 22
 export const newId = (): string => crypto.randomUUID();
 
 /** The housing of a collector or unit, ft. */
-export const housing = (i: Pick<Item, 'w' | 'd' | 'h'>) => ({ w: i.w ?? 5, d: i.d ?? 5, h: i.h ?? 4 });
+export const housing = (i: Pick<Item, 'w' | 'd' | 'h'> & { type?: ItemType }) => (i.type === 'fan' ? { w: i.w ?? 2, d: i.d ?? 2, h: i.h ?? 2 } : { w: i.w ?? 5, d: i.d ?? 5, h: i.h ?? 4 });
+/** A fire damper's sleeve along the duct, ft: 16" is usual. */
+export const DAMPER_LEN = 16 / 12;
 /** From the middle of a collector or unit to the side a duct leaves by, going in direction u. Any side will do. */
 export function toFace(i: Pick<Item, 'w' | 'd' | 'h'>, u: { x: number; y: number }): number {
   const { w, d } = housing(i), ax = Math.abs(u.x), ay = Math.abs(u.y);
@@ -132,9 +157,15 @@ export const binName = (i: Pick<Item, 'binD' | 'binH'>) => BINS.find((b) => b.d 
  * that is inside the building and that no duct leaves by. `clear` is false when no side is. z is the inlet height.
  * A makeup air job has no bin.
  */
-export function dustBin(i: Item, z: number, p?: Project): { x: number; y: number; d: number; h: number; under: boolean; clear: boolean } | null {
+export function dustBin(i: Item, z: number, p?: Project): { x: number; y: number; d: number; h: number; under: boolean; clear: boolean; apart?: boolean } | null {
   if (!i.binD || !i.binH || (p && p.settings.system !== 'dust')) return null;
   const box = housing(i), d = i.binD / 12, h = i.binH / 12;
+  /* put by hand, apart from the collector: it stands where it was put */
+  if (i.binX !== undefined && i.binY !== undefined) {
+    const inside = !p || (i.binX - d / 2 >= 0 && i.binX + d / 2 <= p.settings.length && i.binY - d / 2 >= 0 && i.binY + d / 2 <= p.settings.width);
+    const onBox = Math.abs(i.binX - i.x) < box.w / 2 + d / 2 && Math.abs(i.binY - i.y) < box.d / 2 + d / 2;
+    return { x: i.binX, y: i.binY, d, h, under: false, clear: inside || !onBox, apart: true };
+  }
   if (Math.max(0, z - box.h / 2) >= h + BIN_CLEAR / 12 - 0.001) return { x: i.x, y: i.y, d, h, under: true, clear: true };
   const out = (p?.ducts ?? []).flatMap((q) => {
     const at1 = q.x1 === i.x && q.y1 === i.y, at2 = q.x2 === i.x && q.y2 === i.y;

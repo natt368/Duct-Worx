@@ -48,24 +48,36 @@
 </ul>
 
 <h2>2. The plan screen</h2>
-<figure><img src="manual/plan.jpg" alt="The plan screen with the example shop"><figcaption>Tools on the left, the drawing in the middle, settings on the right, totals along the bottom.</figcaption></figure>
+<figure><img src="manual/plan.jpg" alt="The plan screen with the example shop"><figcaption>Drawing tools down the left, job buttons along the top, the drawing in the middle, settings on the right, totals along the bottom. The mouse is over the Duct tool, so its name shows.</figcaption></figure>
+<p>As in CAD programs, the buttons are icons. <b>Hold the mouse over any icon</b> and a small box by the pointer gives its name and its key. On a phone or tablet, which has no mouse, the names stay written under the icons.</p>
 <table>
-  <tr><th>Tool</th><th>What it does</th></tr>
+  <tr><th>Top toolbar, left to right</th><th>What it does</th></tr>
+  <tr><td><b>Undo</b>, <b>Redo</b></td><td>Step back or forward (Ctrl+Z, Ctrl+Y).</td></tr>
+  <tr><td><b>Save</b> (floppy disk)</td><td>Save now (Ctrl+S). It also saves on its own.</td></tr>
+  <tr><td><b>Export</b> (arrow into a tray)</td><td>Project file, job drawings, patterns, sheet layouts, material list (PDF or CSV).</td></tr>
+  <tr><td><b>Settings</b> (sliders)</td><td>Everything for the job.</td></tr>
+  <tr><td><b>Help</b> (question mark)</td><td>This manual.</td></tr>
+  <tr><td><b>Full screen</b> (corners, second row)</td><td>Fills the screen with DUCT WORX.</td></tr>
+</table>
+<table>
+  <tr><th>Side toolbar, top to bottom</th><th>What it does</th></tr>
   <tr><td><b>Select</b></td><td>Tap anything to change it. Drag to move it. Drag empty space to slide the view.</td></tr>
   <tr><td><b>Room</b></td><td>Drag a box, or tap one corner and type a size such as <b>24x20</b>.</td></tr>
-  <tr><td><b>Door / window</b></td><td>Pick door, overhead door or window, then tap the wall.</td></tr>
+  <tr><td><b>Door, window, louver, floor hole</b></td><td>Pick door, overhead door, window or wall louver, then tap the wall. Pick hole in the floor, then tap anywhere inside the building.</td></tr>
   <tr><td><b>Duct</b></td><td>Drag from the unit or a duct, or tap the start and then the end.</td></tr>
   <tr><td><b>Connect</b></td><td>Tap one duct, then another. The run between them is drawn for you.</td></tr>
   <tr><td><b>Outlet</b></td><td>Tap where air comes out. Near a duct, it snaps on.</td></tr>
   <tr><td><b>Makeup unit</b></td><td>Tap where the unit goes. It can be outside the building.</td></tr>
-  <tr><td><b>Exhaust fan</b></td><td>Tap where the fan sits. It can be outside the building, beside a wall.</td></tr>
+  <tr><td><b>Exhaust fan</b></td><td>Tap where the fan sits. It can be outside the building, beside a wall. Duct can be drawn to it from grilles.</td></tr>
+  <tr><td><b>Fire damper</b></td><td>Tap a straight duct where the damper goes, usually where it passes through a fire-rated wall.</td></tr>
+  <tr><td><b>Insert</b></td><td>Opens a list of the fittings you made on the Fittings page. Pick one, then tap the plan where it goes.</td></tr>
   <tr><td><b>Measure</b></td><td>Drag between two points to see the distance.</td></tr>
 </table>
 <p>After you place or draw one thing, the tool goes back to <b>Select</b>. Pick the tool again to add another.</p>
 <h3>Moving around</h3>
 <p>Zoom with the mouse wheel, two fingers, or the <b>−</b> and <b>+</b> buttons. <b>Fit</b> shows the whole building. <b>Undo</b> and <b>Redo</b> are at the top.</p>
 <h3>Exact lengths and snap</h3>
-<p>While drawing a duct, type a length in feet and press Enter. <b>12.5</b> means 12 ft 6 in. You can also type <b>12' 6</b>. <b>Snap</b>, at the bottom of the drawing, sets how fine things line up.</p>
+<p>Lengths are shown and typed in inches. While drawing a duct, type a length and press Enter: <b>150</b> means 150", and <b>150 1/2</b> works too. You can still type feet with a mark, like <b>12'</b> or <b>12' 6</b>. To see feet and inches instead, open <b>Settings</b> and set <b>Lengths</b> to <b>Feet and inches</b>. <b>Snap</b>, at the bottom of the drawing, sets how fine things line up.</p>
 
 <h2>3. Change an outlet or unit</h2>
 <figure><img src="manual/outlet.jpg" alt="An outlet selected, with its settings on the right"><figcaption>Tap an outlet and its settings open on the right.</figcaption></figure>
@@ -73,13 +85,14 @@
   <li><b>Airflow, CFM:</b> how much air comes out.</li>
   <li><b>Outlet size, in:</b> <b>24x12</b> for a rectangle or <b>14</b> for round. The first number runs left to right on the plan. If it differs from the duct, a transition is added to the materials.</li>
   <li><b>Height above floor:</b> a different height from the duct adds a drop or riser for you.</li>
+  <li><b>Air leaves:</b> straight out the end, out the left or right side, out the top or out the bottom. At the end of a run, anything but straight adds an elbow to turn the air that way.</li>
   <li><b>Use this size / height for all outlets:</b> copies it to every outlet.</li>
   <li><b>Split unit air evenly over outlets:</b> found on the makeup unit.</li>
   <li><b>Air blows:</b> found on the makeup unit and exhaust fans. Sets which way the arrow points on the drawings. It does not move any duct. <b>Reverse airflow</b> flips it.</li>
   <li><b>Inlet and outlet opening:</b> found on exhaust fans. Type each size, like 24x24 or 18. They are drawn on the fan and noted on the printed plan. They do not change the duct sizes.</li>
 </ul>
 <h3>Ducts and rooms</h3>
-<p>Tap a duct to force a size, change its shape or set its height. Tap a room to name it, set its ceiling height, and set the air it needs in CFM or air changes per hour.</p>
+<p>Tap a duct to force a size, change its shape or set its height. <b>Height at the far end</b> makes it slope up or down; an elbow is added where a straight run starts or stops sloping. Tick <b>Flex hose</b> for hose: it is listed by the foot with a clamp at each end, and needs no elbows where it bends. Tap a room to name it, set its ceiling height, and set the air it needs in CFM or air changes per hour.</p>
 
 <h2>4. Look at it in 3D</h2>
 <figure><img src="manual/view3d.jpg" alt="The job in 3D"><figcaption>Press 3D at the top.</figcaption></figure>
@@ -155,7 +168,7 @@
 <ul>
   <li>Every change is kept in this browser on its own. Clearing the browser's data erases that copy.</li>
   <li>In Chrome or Edge, press <b>Connect a folder</b> on the first page to save real files. The last 10 versions are kept; go back with <b>Settings</b>, then <b>See backups</b>.</li>
-  <li><b>Export</b> gives you: the project file, job drawings (PDF), all fitting patterns (DXF), sheet layouts (DXF) and the material list (CSV).</li>
+  <li><b>Export</b> gives you: the project file, job drawings (PDF), all fitting patterns (DXF), sheet layouts (DXF) and the material list (PDF or CSV). The Materials page also has <b>Save the list as a PDF</b>.</li>
 </ul>
 
 <h2>10. Without internet</h2>
@@ -172,6 +185,24 @@
 <p>Duct is round and sized to keep chips moving. Each machine gets a blast gate. Keep the gate shut on machines that are off.</p>
 <p><b>Y branches.</b> A Y has three openings: outlet, inlet and branch. Open it in <b>Fittings</b> to set each size by hand. A branch drawn at 45° needs only the Y. Changing a size there changes that pattern only, not the duct on the plan, so change the duct to match.</p>
 <p class="note">Wood dust can burn or explode. Have a qualified person check the collector, grounding and fire protection. Hose, hood, gate, filter and cyclone losses are not counted in the pressure.</p>
+
+<h2>12. More parts and options</h2>
+<p>These work the same in makeup air and dust collection jobs.</p>
+<table>
+  <tr><th>Part</th><th>How to use it</th></tr>
+  <tr><td><b>Fire damper</b></td><td>Choose <b>Fire damper</b> and tap a straight duct. It is listed as "Fire damper" with the duct size, and its 16" sleeve comes off the straight duct. If it sits on a bend, a branch or a hose, the problems list says so. Check the rating and access door with the fire code.</td></tr>
+  <tr><td><b>Sloping duct</b></td><td>Tap a duct and type <b>Height at the far end</b>. It slopes from one end to the other. Where a straight run starts or stops sloping, an elbow of that angle is added (for example a 45° elbow). A duct that turns and changes slope at the same joint is flagged: lay that one out on site.</td></tr>
+  <tr><td><b>Flex hose</b></td><td>Tap a duct and tick <b>Flex hose</b>. Listed as hose by the foot, with two hose clamps, and no sheet metal. It loses about 3 times as much as pipe for dust, 2 times for makeup air, so keep it short.</td></tr>
+  <tr><td><b>Top port</b></td><td>Tap the collector or unit and tick <b>Duct leaves the top of the box</b>. The pipe rises straight out of the top and one elbow turns it along the run. The box stands on the floor unless you give it a height.</td></tr>
+  <tr><td><b>Dust bin apart</b></td><td>Tap the collector, then <b>Put the bin somewhere else</b>, then tap where it stands. A dashed line shows which collector it belongs to. <b>Put it back by the collector</b> undoes it.</td></tr>
+  <tr><td><b>Outlet turned</b></td><td>Tap an outlet and set <b>Air leaves</b> to a side, the top or the bottom. An elbow is added at the end of the run and shown on the plan and in 3D.</td></tr>
+  <tr><td><b>Duct to an exhaust fan</b></td><td>Draw duct from the fan to outlets: those outlets are grilles the fan pulls from. Their CFM should add up to the fan's; the problems list tells you if not. They do not count as makeup air. On the fan, <b>Draw duct from the fan's outlet</b> starts its discharge duct.</td></tr>
+  <tr><td><b>Air in or out through a wall</b></td><td>End a duct at the wall, or on a <b>Wall louver</b>. A collector or fan outlet blows out there; a makeup unit's fresh air intake draws in. It is listed as a wall louver or wall cap, not an end cap, and the plan shows an arrow. On the louver you can set <b>Air through it</b> to in or out.</td></tr>
+  <tr><td><b>Hole in the floor</b></td><td>Pick <b>Hole in the floor</b> with the door and window tool and tap inside the building. Set its size. Duct can run under the floor: give it a height below 0. A duct under the floor with no hole is flagged.</td></tr>
+  <tr><td><b>Fitting onto the plan</b></td><td>On the Fittings page, build a fitting and press <b>Add to job and put it on the plan</b>, or open one you made and press <b>Put it on the plan</b>. On the plan, the <b>Insert</b> tool lists them too. Tap it on the plan to turn it, set its height, move it, or take it off the plan. It stays on the material list either way.</td></tr>
+  <tr><td><b>Fittings and the unit box</b></td><td>If a duct or fitting passes through a collector, unit or fan box, the problems list says so and marks it, so nothing is ordered that cannot be built.</td></tr>
+  <tr><td><b>Material list as a PDF</b></td><td>On the Materials page press <b>Save the list as a PDF</b>, or use <b>Export</b>, then <b>Material list (PDF)</b>.</td></tr>
+</table>
 
 <h2>Before you cut metal</h2>
 <ul>

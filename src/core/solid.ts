@@ -66,20 +66,23 @@ export function solids(p: Project, c: Calc): Part[] {
   for (const e of c.E) sizes[e.s.w] ??= e.s;
 
   for (const e of c.E) {
-    const d = dirOf(e), t = flatDir(d), right = cross(t, UP);
-    const at = (ft: number): V3 => [e.from.x + d.x * ft, e.from.y + d.y * ft, e.z];
-    const s0 = e.t0 * e.g, s1 = e.len - e.t1 * e.g;
-    if (s1 - s0 > 0.01) put('duct', e.duct, !e.used || !e.q ? 'bad' : 'duct', straight(at(s0), at(s1), right, UP, e.s));
+    /* a sloping run: level across, and its up square to the slope */
+    const d = dirOf(e), t = flatDir(d), right = cross(t, UP), rise = e.z1 - e.z, l3 = Math.hypot(e.len, rise) || 1;
+    const t3: V3 = [(d.x * e.len) / l3, (d.y * e.len) / l3, rise / l3], UPs = rise ? cross(right, t3) : UP;
+    const at = (ft: number): V3 => [e.from.x + d.x * ft, e.from.y + d.y * ft, e.z + (rise * ft) / (e.len || 1)];
+    /* fittings are measured along the slope; the plan is measured flat */
+    const k = e.len / l3, s0 = e.t0 * e.g * k, s1 = e.len - e.t1 * e.g * k;
+    if (s1 - s0 > 0.01) put('duct', e.duct, !e.used || !e.q ? 'bad' : 'duct', straight(at(s0), at(s1), right, UPs, e.s));
     /* transitions and takeoffs carried on this run: from the upstream size to the downstream one */
     const upstream = (w: number): Size => {
       if (w === e.s.w) return e.s;
       const n = c.N[e.from.x + ',' + e.from.y], u = n?.inn?.s;
       return u && u.w === w ? u : (parseSize(p.items.find((i) => i.x === e.from.x && i.y === e.from.y)?.open ?? '') ?? sizes[w] ?? e.s);
     };
-    for (const tr of e.tr) put('fitting', tr.f, 'fit', straight(at(tr.at * e.g), at((tr.at + tr.L) * e.g), right, UP, upstream(tr.a), e.s));
+    for (const tr of e.tr) put('fitting', tr.f, 'fit', straight(at(tr.at * e.g * k), at((tr.at + tr.L) * e.g * k), right, UPs, upstream(tr.a), e.s));
     if (e.te) {
       const end = parseSize(p.items.find((i) => i.x === e.end.x && i.y === e.end.y)?.open ?? '') ?? e.s;
-      put('fitting', e.te.f, 'fit', straight(at(e.len - e.te.L * e.g), at(e.len), right, UP, e.s, end));
+      put('fitting', e.te.f, 'fit', straight(at(e.len - e.te.L * e.g * k), at(e.len), right, UPs, e.s, end));
     }
   }
   /* an elbow drawn tighter than the room left for it (crowded, or a drop too short): fill from the elbow to the duct.
@@ -87,7 +90,7 @@ export function solids(p: Project, c: Calc): Part[] {
   const fill = (n: XY, side: XY, into: boolean, z: number, radius: number, s: Size) => {
     for (const e of c.E) {
       const end = into ? e.end : e.from, d = dirOf(e), reach = (into ? e.t1 : e.t0) * e.g;
-      if (end.x !== n.x || end.y !== n.y || e.z !== z || Math.hypot(d.x - side.x, d.y - side.y) > 0.02 || reach <= radius + 0.01) continue;
+      if (end.x !== n.x || end.y !== n.y || (into ? e.z1 : e.z) !== z || Math.hypot(d.x - side.x, d.y - side.y) > 0.02 || reach <= radius + 0.01) continue;
       const sign = into ? -1 : 1, at = (ft: number): V3 => [n.x + sign * side.x * ft, n.y + sign * side.y * ft, z];
       /* a branch or transition already fills part of the way */
       const upto = into ? reach : Math.min(reach, ...e.tr.map((q) => q.at * e.g));
@@ -129,6 +132,22 @@ export function solids(p: Project, c: Calc): Part[] {
     });
     put('fitting', b.f, 'fit', st);
   }
+  /* where a run starts or stops sloping: the elbow bends up or down, from one slope to the other */
+  for (const b of c.tilts) {
+    const n: V3 = [b.n.x, b.n.y, b.z], p0 = add(n, b.a, -b.r), p1 = add(n, b.b, b.r), right = cross(flatDir({ x: b.a[0], y: b.a[1] }), UP);
+    const len = Math.hypot(right[0], right[1]) || 1, r: V3 = [right[0] / len, right[1] / len, 0];
+    put('fitting', b.f, 'fit', Array.from({ length: 7 }, (_, i) => {
+      const t = i / 6, mix = (j: number) => (1 - t) ** 2 * p0[j] + 2 * t * (1 - t) * n[j] + t * t * p1[j];
+      const h: V3 = [b.a[0] * (1 - t) + b.b[0] * t, b.a[1] * (1 - t) + b.b[1] * t, b.a[2] * (1 - t) + b.b[2] * t], l = Math.hypot(...h);
+      return { p: [mix(0), mix(1), mix(2)] as V3, right: r, up: cross(r, [h[0] / l, h[1] / l, h[2] / l]), s: b.s };
+    }));
+  }
+  /* a fire damper: a sleeve a little bigger than the duct */
+  for (const f of c.dampers) {
+    const t = flatDir(f.u), right = cross(t, UP), big = { ...f.s, w: f.s.w + 2, ...(f.s.h && { h: f.s.h + 2 }) };
+    const at = (ft: number): V3 => [f.n.x + f.u.x * ft, f.n.y + f.u.y * ft, f.z];
+    put('fitting', f.f, f.ok ? 'fit' : 'bad', straight(at(-f.len / 2), at(f.len / 2), right, UP, big));
+  }
   for (const v of c.risers) {
     const across = cross(flatDir(v.inDir), UP), sgn = Math.sign(v.z1 - v.z0) || -1, down: V3 = [0, 0, sgn];
     if (v.collar) {
@@ -166,7 +185,7 @@ export function solids(p: Project, c: Calc): Part[] {
       const high = arc([v.x, v.y, v.z1 - up[2] * rc], up, outT, rc, outAcross, v.s);
       put('duct', v.duct, 'duct', [bottom, high[0]]);
       put('fitting', v.label, 'fit', high);
-    } else put('duct', v.duct, 'duct', [bottom, { ...bottom, p: [v.x, v.y, v.z1] }]);
+    } else if (!v.boot) put('duct', v.duct, 'duct', [bottom, { ...bottom, p: [v.x, v.y, v.z1] }]);
   }
   return out;
 }

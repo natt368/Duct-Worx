@@ -58,6 +58,13 @@ export function allDxf(p: Project): string {
   return name;
 }
 
+/** The material list on its own, to print or send to a supplier. */
+export function materialsPdf(p: Project): string {
+  const name = slug(p.name) + '-materials.pdf', date = today();
+  download(name, pdf(materialSheets(materials(p, calc(p)), `${p.name}${p.customer ? ', ' + p.customer : ''}: material list, ${date}`)), 'application/pdf');
+  return name;
+}
+
 export function materialsCsv(p: Project): string {
   const name = slug(p.name) + '-materials.csv';
   download(name, materialCsv(materials(p, calc(p))), 'text/csv;charset=utf-8');

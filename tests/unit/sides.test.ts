@@ -1,3 +1,4 @@
+import { parseFeet } from '../../src/core/format';
 import { describe, expect, it } from 'vitest';
 import { calc } from '../../src/core/calc';
 import { addDucts, addOpening, move, newRun, snapPoint } from '../../src/core/edit';
@@ -180,8 +181,8 @@ describe('collector size, notes, connections and joint length', () => {
   });
   it('counts straight duct in 10 ft lengths, cutting short pieces from shared lengths', () => {
     const p = exampleDustShop(), c = calc(p);
-    const m = materials(p, c)[0][1].match(/^([\d.]+) ft \((\d+) × 10 ft joints\)$/)!;
-    const feet = +m[1], n = +m[2];
+    const m = materials(p, c)[0][1].match(/^(.+) \((\d+) × 10 ft joints\)$/)!;
+    const feet = parseFeet(m[1])!, n = +m[2];
     expect(n).toBeGreaterThanOrEqual(Math.ceil(feet / 10));
     expect(n).toBeLessThanOrEqual(Math.ceil(feet / 10) + 2);
     p.settings.joint = 5;

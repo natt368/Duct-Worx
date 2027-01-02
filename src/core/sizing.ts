@@ -5,7 +5,8 @@ export interface Size { r?: 1; h?: number; w: number; t: string; de: number; are
 export const STOCK = [4, 5, 6, 7, 8, 9, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30, 32, 34, 36, 40, 42, 48, 54, 60, 66, 72, 84, 96];
 
 /** Velocity pressure losses used for turns. These are estimates, kept in one place. */
-export const LOSS = { elbow: 0.3, branch: 0.6 } as const;
+/** Loss coefficients in velocity pressures. A fire damper out of the air stream is small; a wall louver or cap with its screen about half. */
+export const LOSS = { elbow: 0.3, branch: 0.6, damper: 0.2, louver: 0.5 } as const;
 
 /** Round equal of an a × b rectangular duct, inches. */
 export const roundEqual = (a: number, b: number): number => (1.3 * (a * b) ** 0.625) / (a + b) ** 0.25;

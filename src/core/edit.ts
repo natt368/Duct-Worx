@@ -2,7 +2,8 @@
 import { calc, ductEnds, heading, key, nearestOn, onDuct, slanted, type XY } from './calc';
 import { newId, type Duct, type ItemType, type Project, OPENINGS, housing, type OpeningKind } from './types';
 
-export type Kind = 'room' | 'duct' | 'item' | 'opening';
+/** `extra` is a fitting made in Fittings and put on the plan */
+export type Kind = 'room' | 'duct' | 'item' | 'opening' | 'extra';
 export interface Ref { kind: Kind; id: string }
 
 /** Keep every coordinate on a 1/16 inch grid so joints match exactly. */
@@ -31,9 +32,10 @@ export function snapPoint(p: Project, v: XY, reach: number, items = true, skip: 
   if (items) {
     let best: XY | undefined, bd = 1e9;
     for (const i of p.items)
-      if (i.type !== 'fan') {
+      {
         const d = Math.max(Math.abs(i.x - v.x), Math.abs(i.y - v.y));
-        const half = i.type === 'unit' ? housing(i) : null;
+        /* a duct can run to a fan as well as to a unit: its grilles are then worked out back to the fan */
+        const half = i.type === 'unit' || i.type === 'fan' ? housing(i) : null;
         const inside = half ? Math.abs(i.x - v.x) <= half.w / 2 && Math.abs(i.y - v.y) <= half.d / 2 : d < Math.max(1, reach);
         if ((inside || d < reach) && d < bd) { best = i; bd = d; }
       }
@@ -65,7 +67,7 @@ const seg = (a: XY, b: XY): Seg => ({ x1: a.x, y1: a.y, x2: b.x, y2: b.y });
 
 /** A new run a few degrees off straight or off 45° is meant to be exact, unless it was aimed at an outlet, unit or duct. */
 export function straighten(p: Project, a: XY, to: XY, tol: number): XY {
-  if (p.items.some((i) => i.type !== 'fan' && i.x === to.x && i.y === to.y) || p.ducts.some((d) => onDuct(to, d))) return to;
+  if (p.items.some((i) => i.x === to.x && i.y === to.y) || p.ducts.some((d) => onDuct(to, d))) return to;
   const dx = Math.abs(to.x - a.x), dy = Math.abs(to.y - a.y);
   if (dy && dy <= tol && dx > tol) return { x: to.x, y: a.y };
   if (dx && dx <= tol && dy > tol) return { x: a.x, y: to.y };
@@ -201,24 +203,30 @@ export function resizeRoom(from: Project, id: string, corner: number, to: XY, re
   return p;
 }
 
-export const DEFAULT_CFM: Record<ItemType, number> = { unit: 4000, out: 500, fan: 1500 };
+export const DEFAULT_CFM: Record<ItemType, number> = { unit: 4000, out: 500, fan: 1500, damper: 0 };
 
 /** Put down an outlet, machine, unit or fan. Tapping one already there picks it: a second on top would double the air. */
 export function placeItem(p: Project, type: ItemType, w: XY, reach: number, z?: number): { p: Project; id: string; made: boolean } {
   /* a collector or unit placed just off the end of a duct is meant to be on it */
   const tip = type === 'unit' ? p.ducts.flatMap(ductEnds).find((q) => Math.hypot(q.x - w.x, q.y - w.y) <= Math.max(0.5, reach)) : undefined;
-  const at = type === 'out' ? snapPoint(p, w, reach, false) : tip ?? anywhere(p, w);
+  const at = type === 'out' || type === 'damper' ? snapPoint(p, w, reach, false) : tip ?? anywhere(p, w);
   const there = itemAt(p, type, at, Math.max(0.5, reach));
   if (there) return { p, id: there.id, made: false };
   const id = newId();
   /* a new machine starts as a table saw, a collector at a small shop size; both are changed in the panel */
-  const start = p.settings.system === 'dust' ? (type === 'out' ? { cfm: 400, name: 'Table saw', open: '4' } : { cfm: 1200, name: '' }) : { cfm: DEFAULT_CFM[type], name: '' };
+  const start = type === 'damper' ? { cfm: 0, name: '' } : p.settings.system === 'dust' ? (type === 'out' ? { cfm: 400, name: 'Table saw', open: '4' } : { cfm: 1200, name: '' }) : { cfm: DEFAULT_CFM[type], name: '' };
   return { p: { ...p, items: [...p.items, { id, type, x: at.x, y: at.y, ...start, ...(z !== undefined && { z }) }] }, id, made: true };
 }
 
 /** A door or window on the outside wall nearest the spot, kept from running past the corners. */
 export function addOpening(p: Project, at: XY, kind: OpeningKind): { p: Project; id: string } {
-  const id = newId(), wall = onWall(p, at), along = wall.vertical ? p.settings.width : p.settings.length;
+  const id = newId();
+  /* a hole in the floor goes where it is tapped, inside the building */
+  if (kind === 'floor') {
+    const q = inBuilding(p, at), { width, height } = OPENINGS.floor;
+    return { p: { ...p, openings: [...p.openings, { id, name: '', x: q.x, y: q.y, width, height, vertical: false, kind }] }, id };
+  }
+  const wall = onWall(p, at), along = wall.vertical ? p.settings.width : p.settings.length;
   const width = Math.min(OPENINGS[kind].width, along), c = wall.vertical ? 'y' : 'x';
   wall[c] = quant(Math.min(along - width / 2, Math.max(width / 2, wall[c])));
   return { p: { ...p, openings: [...p.openings, { id, name: '', width, kind, ...wall }] }, id };
@@ -282,6 +290,11 @@ function shift(from: Project, ref: Ref, dx: number, dy: number, reach: number): 
   dx = snapValue(dx, s.snap);
   dy = snapValue(dy, s.snap);
   const clamp = (v: number, max: number) => quant(Math.min(Math.max(0, max), Math.max(0, v)));
+  if (ref.kind === 'extra') {
+    const f = p.extraFittings.find((q) => q.id === ref.id);
+    if (f?.at) { f.at.x = quant(f.at.x + dx); f.at.y = quant(f.at.y + dy); }
+    return p;
+  }
   if (ref.kind === 'room') {
     const o = p.rooms.find((r) => r.id === ref.id);
     if (o) {
@@ -298,6 +311,7 @@ function shift(from: Project, ref: Ref, dx: number, dy: number, reach: number): 
   }
   if (ref.kind === 'opening') {
     const o = p.openings.find((r) => r.id === ref.id);
+    if (o?.kind === 'floor') { Object.assign(o, inBuilding(p, { x: o.x + dx, y: o.y + dy })); return p; }
     if (o) {
       /* slid along its wall, or onto the next one, but never past a corner */
       const w = onWall(p, { x: o.x + dx, y: o.y + dy }), along = w.vertical ? s.width : s.length, c = w.vertical ? 'y' : 'x';
@@ -310,9 +324,9 @@ function shift(from: Project, ref: Ref, dx: number, dy: number, reach: number): 
     const o = p.items.find((i) => i.id === ref.id);
     if (!o) return p;
     const old = { x: o.x, y: o.y };
-    const joined = o.type === 'fan' ? [] : p.ducts.filter((d) => ductEnds(d).some((z) => key(z) === key(old)));
+    const joined = p.ducts.filter((d) => ductEnds(d).some((z) => key(z) === key(old)));
     const raw = { x: o.x + dx, y: o.y + dy };
-    const q = o.type !== 'out' ? anywhere(p, raw) : !joined.length ? snapPoint(p, raw, reach, false) : inBuilding(p, raw);
+    const q = o.type === 'damper' ? snapPoint(p, raw, reach, false, []) : o.type !== 'out' ? anywhere(p, raw) : !joined.length ? snapPoint(p, raw, reach, false) : inBuilding(p, raw);
     /* a wobble of a few inches while dragging must not put a tiny jog and two elbows in the run */
     for (const d of joined) {
       const z = ductEnds(d), far = key(z[0]) === key(old) ? z[1] : z[0];
@@ -427,6 +441,8 @@ export function resizeBuilding(from: Project, left: number, top: number, right: 
   if (p.background) { p.background.x -= l; p.background.y -= t; }
   /* doors belong to their wall */
   p.openings.forEach((o) => {
+    /* a hole in the floor stays where it is in the building */
+    if (o.kind === 'floor') { o.x = quant(o.x - l); o.y = quant(o.y - t); return; }
     if (o.vertical) { o.x = o.x > from.settings.length / 2 ? L : 0; o.y = quant(Math.min(W, Math.max(0, o.y - t))); }
     else { o.y = o.y > from.settings.width / 2 ? W : 0; o.x = quant(Math.min(L, Math.max(0, o.x - l))); }
   });
@@ -441,6 +457,8 @@ export function onWall(p: Project, v: XY): { x: number; y: number; vertical: boo
 }
 
 export function remove(p: Project, ref: Ref): Project {
+  /* a made fitting only comes off the plan: it stays in Fittings and on the list */
+  if (ref.kind === 'extra') return { ...p, extraFittings: p.extraFittings.map((q) => { if (q.id !== ref.id) return q; const { at: _, ...rest } = q; return rest; }) };
   const k = ({ room: 'rooms', duct: 'ducts', item: 'items', opening: 'openings' } as const)[ref.kind];
   return { ...p, [k]: (p[k] as { id: string }[]).filter((x) => x.id !== ref.id) };
 }

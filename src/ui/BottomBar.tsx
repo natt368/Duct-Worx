@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { calcOf } from './calcOf';
-import { whole } from '../core/format';
+import { feet, whole } from '../core/format';
 import { summarize, type Problem } from '../core/report';
 import { useStore } from '../state/store';
 import { useDismiss } from './useDismiss';
@@ -27,7 +27,7 @@ export function BottomBar() {
     [whole(sum.delivered) + ' CFM', dust ? 'needed at once' : 'makeup air'],
     ...(dust && machines > 1 ? [[`${Math.min(project.settings.running ?? 1, machines)} of ${machines}`, 'running at once'] as [string, string]] : []),
     dust ? [whole(sum.unit) + ' CFM', 'collector'] : [whole(sum.exhaust) + ' CFM', 'exhaust'],
-    [whole(sum.ductLength) + ' ft', 'straight duct'],
+    [feet(sum.ductLength), 'straight duct'],
     [sum.worst.toFixed(2) + '" w.g.', 'worst pressure'],
   ];
   return (

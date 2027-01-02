@@ -1,3 +1,4 @@
+import { materialsPdf } from './exports';
 import { DUST_SAFETY } from '../core/safety';
 import { calcOf } from './calcOf';
 import { useMemo, useState } from 'react';
@@ -5,7 +6,7 @@ import { metalSheet } from '../core/draw';
 import { nest } from '../core/nest';
 import { jobFittings, materialLines, summarize } from '../core/report';
 import { iso } from '../core/draw';
-import { inch } from '../core/format';
+import { inInches, inch } from '../core/format';
 import { useStore } from '../state/store';
 import { Ops } from './Ops';
 
@@ -60,11 +61,12 @@ export function Materials({ onSettings }: { onSettings: () => void }) {
             )];
           }) : <tr><td colSpan={3}>Draw a duct to start the list.</td></tr>}</tbody>
         </table>
+        <p><button className="go" onClick={() => setSaid('Saved ' + materialsPdf(project) + ' to your downloads.')}>Save the list as a PDF</button></p>
         <p className="mut" role="status">{said || 'Use Export, at the top, for the drawings, patterns and a spreadsheet (CSV).'}</p>
         <h2 className="next">Sheets for the fittings</h2>
         {layout.sheets.length ? (
           <>
-            <p>{layout.sheets.length} sheet{layout.sheets.length > 1 ? 's' : ''} of 4 × {layout.length / 12} ft, about {Math.round(layout.waste * 100)}% waste. <button className="link" onClick={onSettings}>Change the sheet size in Settings</button></p>
+            <p>{layout.sheets.length} sheet{layout.sheets.length > 1 ? 's' : ''} of {inInches() ? `48" × ${layout.length}"` : `4 × ${layout.length / 12} ft`}, about {Math.round(layout.waste * 100)}% waste. <button className="link" onClick={onSettings}>Change the sheet size in Settings</button></p>
             {layout.tooBig.map((t) => <p key={t} className="bad">Too big for a sheet: {t}</p>)}
             <div className="sheets">
               {layout.sheets.map((_, i) => (

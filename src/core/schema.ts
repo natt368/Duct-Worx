@@ -1,7 +1,7 @@
 /* The project file: checking, upgrading old versions, and reading prototype files. */
 import { z } from 'zod';
 import { TY } from './fittings';
-import { JOINS, ROOM_USES, newId, type Project, type Settings, HEADINGS } from './types';
+import { FACES, JOINS, ROOM_USES, newId, type Project, type Settings, HEADINGS } from './types';
 
 export const DEFAULTS: Settings = {
   length: 94, width: 50, wallHeight: 16, shape: 'rect', maxDuctHeight: 14, friction: 0.05, maxVelocity: 1200,
@@ -20,7 +20,8 @@ const id = z.string().min(1).max(100);
 const coord = num.min(-10000).max(10000);
 const shape = z.enum(['round', 'rect']);
 const params = z.record(z.string(), num);
-const height = num.min(0).max(60).optional();
+/* below 0 is under the floor, through a hole in it */
+const height = num.min(-20).max(60).optional();
 
 const projectSchema = z.object({
   app: z.literal('DUCT WORX'),
@@ -38,17 +39,17 @@ const projectSchema = z.object({
     bendOn: z.boolean().default(false), kFactor: limited('kFactor'), bendRadius: limited('bendRadius'),
     sheet: z.union([z.literal(96), z.literal(120)]).default(120),
     system: z.literal('dust').optional(), join: z.enum(JOINS).optional(), branch: z.enum(['tee', 'wye']).optional(), running: z.number().int().min(1).max(50).optional(),
-    minBranch: num.min(1000).max(8000).optional(), minMain: num.min(1000).max(8000).optional(), joint: num.min(1).max(40).optional(),
+    minBranch: num.min(1000).max(8000).optional(), minMain: num.min(1000).max(8000).optional(), joint: num.min(1).max(40).optional(), units: z.literal('ft').optional(),
   }),
   rooms: z.array(z.object({ id, name: text, x: coord, y: coord, w: num.positive().max(10000), h: num.positive().max(10000),
     ceiling: num.min(1).max(60).optional(), use: z.enum(ROOM_USES).optional(), cfm: num.min(0).max(1e7).optional(), ach: num.min(0).max(1000).optional() })).max(2000),
-  openings: z.array(z.object({ id, name: text, x: coord, y: coord, width: num.positive().max(1000), vertical: z.boolean(), kind: z.enum(['door', 'overhead', 'window']).optional(), height: num.positive().max(60).optional(), sill: num.min(0).max(60).optional() })).max(2000).default([]),
-  ducts: z.array(z.object({ id, x1: coord, y1: coord, x2: coord, y2: coord, size: text.optional(), shape: shape.optional(), z: height, second: z.literal(true).optional() })).max(5000),
-  items: z.array(z.object({ id, type: z.enum(['unit', 'out', 'fan']), x: coord, y: coord, cfm: num.min(0).max(1e7), name: text, open: text.optional(), z: height, dir: z.enum(HEADINGS).optional(), out: text.optional(), w: num.min(0.5).max(100).optional(), d: num.min(0.5).max(100).optional(), h: num.min(0.5).max(100).optional(), binD: num.min(4).max(120).optional(), binH: num.min(4).max(240).optional() })).max(5000),
+  openings: z.array(z.object({ id, name: text, x: coord, y: coord, width: num.positive().max(1000), vertical: z.boolean(), kind: z.enum(['door', 'overhead', 'window', 'louver', 'floor']).optional(), height: num.positive().max(60).optional(), sill: num.min(0).max(60).optional(), flow: z.enum(['in', 'out']).optional() })).max(2000).default([]),
+  ducts: z.array(z.object({ id, x1: coord, y1: coord, x2: coord, y2: coord, size: text.optional(), shape: shape.optional(), z: height, z2: height, flex: z.literal(true).optional(), second: z.literal(true).optional() })).max(5000),
+  items: z.array(z.object({ id, type: z.enum(['unit', 'out', 'fan', 'damper']), x: coord, y: coord, cfm: num.min(0).max(1e7), name: text, open: text.optional(), z: height, dir: z.enum(HEADINGS).optional(), out: text.optional(), w: num.min(0.5).max(100).optional(), d: num.min(0.5).max(100).optional(), h: num.min(0.5).max(100).optional(), binD: num.min(4).max(120).optional(), binH: num.min(4).max(240).optional(), top: z.literal(true).optional(), binX: coord.optional(), binY: coord.optional(), face: z.enum(FACES).optional() })).max(5000),
   fittingOverrides: z.record(z.string(), params).default({}),
   joins: z.record(z.string(), z.enum(JOINS)).optional(),
   notes: z.record(z.string(), z.string().max(2000)).optional(),
-  extraFittings: z.array(z.object({ id, type: z.string().refine((t) => Object.hasOwn(TY, t)), name: text, qty: num.int().min(1).max(999), par: params, note: z.string().max(2000).optional(), join: z.enum(JOINS).optional() })).max(2000).default([]),
+  extraFittings: z.array(z.object({ id, type: z.string().refine((t) => Object.hasOwn(TY, t)), name: text, qty: num.int().min(1).max(999), par: params, note: z.string().max(2000).optional(), join: z.enum(JOINS).optional(), at: z.object({ x: coord, y: coord, z: height, turn: num.min(-360).max(360).optional() }).optional() })).max(2000).default([]),
   /* only a picture held inside the file is accepted, never an address to fetch */
   background: z.object({
     data: z.string().max(12_000_000).regex(/^data:image\/(png|jpeg);base64,[A-Za-z0-9+/=]+$/),

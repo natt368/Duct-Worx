@@ -8,19 +8,29 @@ export function inch(v: number): string {
   return (v < 0 && n ? '-' : '') + (w || !a ? String(w) : '') + (a ? (w ? ' ' : '') + a + '/' + b : '') + '"';
 }
 
-/** Feet as 12' 6" for labels. */
+let inches = false;
+/** Write and read every length in inches only (DUCT WORX's usual way), or in feet and inches. */
+export const setInches = (on: boolean): void => { inches = on; };
+export const inInches = (): boolean => inches;
+/** ", ft" in a label says ", in" when lengths are in inches. */
+export const unitLabel = (label: string): string => (inches ? label.replace(/, ft\b(?![/²])/g, ', in') : label);
+
+/** Feet as 12' 6" for labels, or as 150" when lengths are in inches. */
 export function feet(v: number): string {
+  if (inches) return inch(v * 12);
   const total = Math.round(Math.abs(v) * 12 * 16) / 16, f = Math.floor(total / 12), i = total - f * 12;
   return (v < 0 ? '-' : '') + f + "'" + (i ? ' ' + inch(i) : '');
 }
 
-/** Reads typed lengths in feet: 12, 12.5, 12' 6, 12'6" or 6". */
+/** Reads typed lengths, in feet: 12, 12.5, 12' 6, 12'6" or 6". When lengths are in inches, a bare number is inches: 150. */
 export function parseFeet(s: string): number | null {
   const t = s.trim();
   let m = t.match(/^(\d+(?:\.\d+)?)\s*"$/);
   if (m) return +m[1] / 12;
-  m = t.match(/^(\d*\.?\d+)\s*(?:'|ft)?$/i);
-  if (m) return +m[1];
+  m = t.match(/^(\d*\.?\d+)\s*('|ft)?$/i);
+  if (m) return m[2] || !inches ? +m[1] : +m[1] / 12;
+  /* in inches, 6 1/2 needs no quote */
+  if (inches) { const f = t.match(/^(?:(\d+)\s+)?(\d+)\/(\d+)$/); if (f && +f[3]) return ((f[1] ? +f[1] : 0) + +f[2] / +f[3]) / 12; }
   /* inches can carry a fraction, as the labels show them: 14' 1 11/16" or 6 1/2" */
   const ins = (w?: string, a?: string, b?: string) => (w ? +w : 0) + (a ? +a / +b! : 0);
   m = t.match(/^(?:(\d+)\s+)?(\d+)\/(\d+)\s*"$/);

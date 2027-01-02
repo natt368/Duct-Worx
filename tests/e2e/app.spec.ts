@@ -27,7 +27,7 @@ async function layOut(page: Page) {
   await tool(page, 'Duct');
   await click(page, 10, 20);
   await (async () => { const p = await at(page, 40, 20); await page.mouse.move(p.x, p.y); })();
-  await page.keyboard.type('60');
+  await page.keyboard.type('720');
   await page.keyboard.press('Enter');
   await tool(page, 'Duct');
   const a = await at(page, 40, 20), b = await at(page, 40, 34);
@@ -172,10 +172,10 @@ test('3D view: same job, same selection, edits show in both', async ({ page }) =
   for (let dy = -0.25; dy <= 0 && !(await panel.getByRole('heading', { name: 'Duct', exact: true }).isVisible()); dy += 0.012)
     await page.mouse.click(box.x + box.width * 0.4, box.y + box.height * (0.5 + dy));
   await expect(panel.getByRole('heading', { name: 'Duct', exact: true })).toBeVisible();
-  await panel.getByLabel('Height to duct centre, ft').fill('10');
-  await panel.getByLabel('Height to duct centre, ft').press('Enter');
+  await panel.getByLabel('Height to duct centre, in').fill('120');
+  await panel.getByLabel('Height to duct centre, in').press('Enter');
   await page.getByRole('button', { name: '2D', exact: true }).click();
-  await expect(panel.getByLabel('Height to duct centre, ft')).toHaveValue('10');
+  await expect(panel.getByLabel('Height to duct centre, in')).toHaveValue('120');
   await expect(page.getByTestId('plan').getByText(/^(Up|Down) /).first()).toBeAttached();
   expect(errors).toEqual([]);
 });
@@ -218,7 +218,7 @@ test('Settings and Help are in the same spot on every page, and Settings holds e
     expect(await help.boundingBox()).toEqual(spot);
     if (!(await panel.isVisible())) await button(page, 'Settings').click();
     expect(await panel.boundingBox()).toEqual(at0);
-    for (const label of ['Customer or site', 'Length, ft', 'Duct shape', 'Fastest air, ft/min', 'Gauge, galvanized', 'Seam, each edge, in', 'End allowance, in', 'Coldest outside, °C', 'Snap to'])
+    for (const label of ['Customer or site', 'Length, in', 'Duct shape', 'Fastest air, ft/min', 'Gauge, galvanized', 'Seam, each edge, in', 'End allowance, in', 'Coldest outside, °C', 'Snap to'])
       await expect(panel.getByLabel(label)).toBeVisible();
   }
   await panel.getByLabel('Gauge, galvanized').selectOption('22');
@@ -334,7 +334,7 @@ test('shop features: new fittings, bend switch, sheets and the fuller exports', 
   await button(page, 'Settings').click();
   const panel = page.locator('aside');
   await panel.getByLabel('Sheet size for layouts').selectOption('96');
-  await expect(page.getByText(/sheets? of 4 × 8 ft/)).toBeVisible();
+  await expect(page.getByText(/sheets? of 48" × 96"/)).toBeVisible();
   await panel.getByLabel('Allow for metal thickness and bends').check();
   await expect(panel.getByLabel('K-factor')).toHaveValue('0.45');
   await expect(page.getByText('They allow for metal thickness and bends.', { exact: false })).toBeVisible();
@@ -378,7 +378,7 @@ test('floor plan picture: add a PDF, set the scale by two points, keep it after 
   await page.mouse.click(x - 10 * k, y);
   await page.mouse.click(x + 10 * k, y);
   /* the two points are 20 ft apart on screen; saying 40 ft doubles the picture */
-  await page.getByLabel('Real distance between the points, ft').fill('40');
+  await page.getByLabel('Real distance between the points, in').fill('480');
   await button(page, 'Apply').click();
   await expect.poll(async () => +(await picture.getAttribute('width'))!).toBeCloseTo(160, 0);
   await page.screenshot({ path: 'test-results/picture.png' });
@@ -479,14 +479,14 @@ test('guards: no hidden double outlet, no unsaveable size, typed length read bac
   await click(page, 40, 20);
   await tool(page, 'Duct');
   await click(page, 10, 20);
-  await page.keyboard.type('12.6');
-  await expect(page.getByText(`= 12' 7 3/16"`)).toBeVisible();
+  await page.keyboard.type("12.6'");
+  await expect(page.getByText(`= 151 3/16"`)).toBeVisible();
   await page.keyboard.press('Escape');
   await tool(page, 'Room');
   await click(page, 50, 5);
   await click(page, 60, 15);
-  const wide = page.locator('aside').getByLabel('Length, ft');
-  await wide.fill('20000');
+  const wide = page.locator('aside').getByLabel('Length, in');
+  await wide.fill('240000');
   await wide.press('Enter');
   await expect(page.getByRole('alert')).toContainText('nothing was changed');
   /* saving follows a moment after the last change: reloading sooner would read an older copy */
@@ -627,7 +627,7 @@ test('dust collection: its own page, machines with ports, a Y branch and blast g
   await page.getByLabel('Project name').fill('Carpenter shop');
   await page.getByRole('button', { name: 'Create project' }).click();
   await page.getByRole('button', { name: 'Fit' }).click();
-  await expect(page.getByRole('toolbar').getByRole('button', { name: 'Exhaust fan' })).toHaveCount(0);
+  await expect(page.getByRole('toolbar').getByRole('button', { name: 'Exhaust fan' })).toHaveCount(1);
   await tool(page, 'Collector');
   await click(page, 5, 20);
   await tool(page, 'Duct');
@@ -662,7 +662,7 @@ test('drags the building outline bigger', async ({ page }) => {
   await page.mouse.down();
   await page.mouse.move(b.x + 60, b.y + b.height / 2, { steps: 5 });
   await page.mouse.up();
-  await expect(page.getByTestId('walls')).not.toContainText("94' ×");
+  await expect(page.getByTestId('walls')).not.toContainText('1128" ×');
 });
 
 test('opens the example dust shop', async ({ page }) => {
@@ -680,7 +680,7 @@ test('sliding the outline keeps the building the same size', async ({ page }) =>
   await page.mouse.down();
   await page.mouse.move(n.x + 110, n.y + 40, { steps: 5 });
   await page.mouse.up();
-  await expect(page.getByTestId('walls')).toContainText("94' × 50'");
+  await expect(page.getByTestId('walls')).toContainText('1128" × 600"');
 });
 
 test('draws a duct from the collector outlet straight into the 3D view', async ({ page }) => {
@@ -727,17 +727,17 @@ test('3D: places a door and a room, sizes the door, and drags a machine', async 
   const box = (await page.getByTestId('view3d').boundingBox())!;
   const tap = (fx: number, fy: number) => page.mouse.click(box.x + box.width * fx, box.y + box.height * fy);
   const panel = page.locator('aside');
-  await page.getByRole('toolbar').getByRole('button', { name: 'Door / window' }).click();
+  await page.getByRole('toolbar').getByRole('button', { name: 'Door, window, louver, floor hole' }).click();
   await page.getByRole('button', { name: 'Overhead door' }).click();
   await tap(0.5, 0.75);
   /* still in 3D, with the new door ready to size */
   await expect(page.getByTestId('view3d')).toBeVisible();
   await expect(panel.getByRole('heading', { name: 'Overhead door' })).toBeVisible();
-  await panel.getByLabel('Width, ft').fill('12');
-  await panel.getByLabel('Width, ft').press('Enter');
-  await panel.getByLabel(/Distance from the/).fill('3');
+  await panel.getByLabel('Width, in').fill('144');
+  await panel.getByLabel('Width, in').press('Enter');
+  await panel.getByLabel(/Distance from the/).fill('36');
   await panel.getByLabel(/Distance from the/).press('Enter');
-  await expect(panel.getByLabel(/Distance from the/)).toHaveValue('3');
+  await expect(panel.getByLabel(/Distance from the/)).toHaveValue('36');
   await page.getByRole('toolbar').getByRole('button', { name: 'Room' }).click();
   await tap(0.3, 0.55);
   await tap(0.45, 0.7);
@@ -751,8 +751,8 @@ test('material list: a fitting opens in the list; collector size changes the dra
   const before = (await page.getByTestId('housing').boundingBox())!;
   await page.getByTestId('housing').click({ force: true });
   const panel = page.locator('aside');
-  await panel.getByLabel('Depth, ft').fill('10');
-  await panel.getByLabel('Depth, ft').press('Enter');
+  await panel.getByLabel('Depth, in').fill('120');
+  await panel.getByLabel('Depth, in').press('Enter');
   const after = (await page.getByTestId('housing').boundingBox())!;
   expect(after.height).toBeGreaterThan(before.height * 1.8);
   await page.getByRole('link', { name: 'Materials' }).click();

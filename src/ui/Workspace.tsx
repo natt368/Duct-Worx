@@ -5,7 +5,7 @@ import { STATE_TEXT } from '../storage/saver';
 import { saver, useStore, type Tool } from '../state/store';
 import { Backups } from './Backups';
 import { BottomBar } from './BottomBar';
-import { allDxf, jobPdf, exportWarnings, materialsCsv, projectFile, sheetsDxf } from './exports';
+import { allDxf, jobPdf, exportWarnings, materialsCsv, materialsPdf, projectFile, sheetsDxf } from './exports';
 import { Field } from './Field';
 import { Fittings } from './Fittings';
 import { Header } from './Header';
@@ -17,15 +17,15 @@ import { SidePanel, selectedName } from './SidePanel';
 import { Solid3D } from './Solid3D';
 import { useDismiss } from './useDismiss';
 
-const TOOLS: [Exclude<Tool, 'scale'>, string, string?][] = [
-  ['select', 'Select', 'V'], ['room', 'Room', 'R'], ['opening', 'Door / window'], ['duct', 'Duct', 'D'], ['connect', 'Connect', 'C'],
-  ['out', 'Outlet', 'O'], ['unit', 'Makeup unit'], ['fan', 'Exhaust fan'], ['measure', 'Measure', 'M'],
+const TOOLS: [Exclude<Tool, 'scale' | 'bin'>, string, string?][] = [
+  ['select', 'Select', 'V'], ['room', 'Room', 'R'], ['opening', 'Door, window, louver, floor hole'], ['duct', 'Duct', 'D'], ['connect', 'Connect', 'C'],
+  ['out', 'Outlet', 'O'], ['unit', 'Makeup unit'], ['fan', 'Exhaust fan'], ['damper', 'Fire damper'], ['fit', 'Insert'], ['measure', 'Measure', 'M'],
 ];
 
 const DUST_LABEL: Partial<Record<Tool, string>> = { out: 'Machine', unit: 'Collector' };
 
 /* everything is drawn in 2D or 3D; only measuring needs the flat plan */
-const pickTool = (tool: Tool) => useStore.setState({ tool, ...(tool !== 'select' && { sel: null }), ...(tool === 'measure' && { mode: '2d' as const }) });
+const pickTool = (tool: Tool) => useStore.setState({ tool, ...(tool !== 'select' && { sel: null }), ...(tool === 'measure' && { mode: '2d' as const }), ...(tool !== 'fit' && { placeFit: null }), ...(tool !== 'bin' && { binFor: null }) });
 
 export function Workspace({ view }: { view: string }) {
   const project = useStore((s) => s.project)!;
@@ -49,6 +49,8 @@ export function Workspace({ view }: { view: string }) {
     setPanel(true);
   };
 
+  /* picking Put a fitting opens the panel with the fittings to choose from */
+  useEffect(() => { if (plan && tool === 'fit') setPlanPanel(true); }, [plan, tool]);
   useEffect(() => { document.title = `${project.name} - DUCT WORX`; return () => { document.title = 'DUCT WORX'; }; }, [project.name]);
   useEffect(() => {
     const change = () => setFull(!!document.fullscreenElement);
@@ -136,6 +138,7 @@ export function Workspace({ view }: { view: string }) {
                   <button onClick={() => exporting(() => jobPdf(project), 'pdf')}>Job drawings (PDF)</button>
                   <button onClick={() => exporting(() => allDxf(project), 'patterns')}>All fitting patterns (DXF)</button>
                   <button onClick={() => exporting(() => sheetsDxf(project), 'sheets')}>Sheet layouts (DXF)</button>
+                  <button onClick={() => exporting(() => materialsPdf(project), 'list')}>Material list (PDF)</button>
                   <button onClick={() => exporting(() => materialsCsv(project), 'list')}>Material list (CSV)</button>
                   <p className="mut">{TEST_PIECE}</p>
                 </div>
@@ -154,7 +157,7 @@ export function Workspace({ view }: { view: string }) {
               ))}
             </span>
             {document.fullscreenEnabled && (
-              <button className="act wide-only" onClick={() => void (full ? document.exitFullscreen() : document.documentElement.requestFullscreen())}><Icon name="full" />{full ? 'Exit full screen' : 'Full screen'}</button>
+              <button className="act wide-only" aria-label={full ? 'Exit full screen' : 'Full screen'} title={full ? 'Exit full screen' : 'Full screen'} onClick={() => void (full ? document.exitFullscreen() : document.documentElement.requestFullscreen())}><Icon name="full" /><span className="lbl">{full ? 'Exit full screen' : 'Full screen'}</span></button>
             )}
           </div>
         }
@@ -185,9 +188,9 @@ export function Workspace({ view }: { view: string }) {
         {plan ? (
           <>
             <div className={'tools' + (mode === '3d' ? ' in3d' : '')} role="toolbar" aria-label="Drawing tools" aria-orientation="vertical">
-              {TOOLS.filter(([t]) => !(dust && t === 'fan')).map(([t, name, k]) => { const label = (dust && DUST_LABEL[t]) || name; return (
-                <button key={t} aria-pressed={tool === t} title={(k ? `${label} (${k})` : label) + (mode === '3d' && t === 'measure' ? '. Goes to 2D to measure.' : '')} onClick={() => pickTool(t)}>
-                  <Icon name={t} />{label}
+              {TOOLS.map(([t, name, k]) => { const label = (dust && DUST_LABEL[t]) || name; return (
+                <button key={t} aria-pressed={tool === t} aria-label={label} title={(k ? `${label} (key ${k})` : label) + (mode === '3d' && t === 'measure' ? '. Goes to 2D to measure.' : '')} onClick={() => pickTool(t)}>
+                  <Icon name={t} /><span className="lbl">{label}</span>
                 </button>
               ); })}
             </div>
